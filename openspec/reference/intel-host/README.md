@@ -36,7 +36,7 @@ Marks: **[v]** checked, with how; **[i]** inferred; **[?]** to check.
 |---|---|---|---|---|
 | B0 | Spike: boot an amd64 guest with `cctl` on an Intel Mac; answers Q1, Q6 | containerization | Q3 | [`intel-vz-spike`](../../changes/archive/2026-12-09-intel-vz-spike/) (archived) |
 | B1 | Host-arch defaults: kernel fetch, initfs/init image, `cctl`, Rosetta errors instead of `fatalError`; refuse nested virt on x86_64 (D-no-nested-virt); bzImage as the Intel kernel (F-boot-bzimage); integration suite on Intel (F-suite-arm64, F-suite-reap-macos); guest build without Apple's `container` (D-guest-build) | containerization | B0 | [`intel-host-defaults`](../../changes/archive/2026-12-09-intel-host-defaults/) (archived) |
-| B2 | Multi-arch init image (`vminit`) published with an amd64 variant | containerization | B1 | — |
+| B2 | Multi-arch init image (`vminit`) published with an amd64 variant | containerization | B1 | [`vminit-multiarch`](../../changes/vminit-multiarch/) |
 | B3 | CLI host-arch defaults: kernel install/default, kernel URL, `defaultRosetta`, machine platform, test fixtures | container | B1, B2 | — |
 | B4 | Builder on Intel: amd64 builder image, no Rosetta | container | B3, Q2 | — |
 | B5 | Packaging: universal (or x86_64) binaries and installer with the amd64 kernel | container | B3 | — |

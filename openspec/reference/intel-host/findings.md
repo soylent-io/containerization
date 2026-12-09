@@ -150,3 +150,10 @@ Marks as in `README.md`.
   the end (stopped). During the run OrbStack's Docker lost every image and volume, with its
   own content-store errors in `~/.orbstack/log/vmgr.log`; no command of the test deleted
   anything [v: the subagent's commands]. Cause unknown [?].
+
+## Block B2 (2026-12-09)
+
+- **F-vminit-arm64-only** — `ghcr.io/apple/containerization/vminit:0.59.0` (98 tags) is an
+  index with one manifest, `linux/arm64/v8` [v: registry API]. It is pushed by
+  `containerization-build-template.yml` from Apple's self-hosted Mac runner, jobs guarded with
+  `github.repository == 'apple/containerization'` [v: read].
