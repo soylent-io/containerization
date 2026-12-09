@@ -96,6 +96,9 @@ extension Application {
         @Flag(name: .customLong("rosetta"), help: "Enable rosetta x64 emulation")
         var rosetta = false
 
+        @Flag(name: .customLong("virtualization"), help: "Enable nested virtualization (needs host support and a kernel with KVM)")
+        var virtualization = false
+
         @Option(name: .customLong("mount"), help: "Directory to share into the container (Example: /foo:/bar)")
         var mounts: [String] = []
 
@@ -240,6 +243,7 @@ extension Application {
             ) { config in
                 config.cpus = cpus
                 config.memoryInBytes = memory.mib()
+                config.virtualization = virtualization
                 config.process.setTerminalIO(terminal: current)
                 config.process.arguments = processArguments
                 config.process.workingDirectory = cwd
