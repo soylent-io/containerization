@@ -118,8 +118,8 @@ Marks as in `README.md`.
 - **F-suite-arm64** — the integration suite's `bootstrap` hard-coded `.linuxArm` and
   `linux/arm64` (init block, kernel, unpack platform), failing every test on Intel with
   `unsupported: "platform linux/arm64"` [v: `Sources/Integration/Suite.swift`; fixed in the
-  spike]. Still arm64-only: `PodTests.swift:2185`, `PodRootProcessTests.swift:33`
-  (`ld-musl-aarch64.so.1`) [v: grep].
+  spike]. Still arm64-only: `PodTests.swift:2185` [v: grep]; `PodRootProcessTests.swift` already picks the
+  musl loader by arch [v: read]. Fixed in B1.
 - **F-suite-reap-macos** — with `-m 1`, tests on macOS fail with "couldn't be opened" for the
   unpacked rootfs; with `-m 2` they pass. The `-m 1` cleanup keeps the rootfs by path
   comparison, which `/var` vs `/private/var` likely breaks [i: `Suite.swift` reaping block].
@@ -127,3 +127,26 @@ Marks as in `README.md`.
 - **F-kernel-container** — `kernel/Makefile` builds with `container build`/`container run`, and
   `build.sh` writes to `/kbuild` and `/kernel` [v: read]; the spike added `LINUX_RUNNER`
   (docker, acola, container) and path variables (D-guest-build).
+
+## Block B1 (2026-12-09)
+
+- **F-kata-amd64** — kata 3.17.0's amd64 package has `vmlinuz.container`, a bzImage (Linux
+  6.12.28), and it boots under VZ on the Intel Mac [v: `cctl run -k`]. Answers Q5.
+- **F-suite-intel** — with B1, the full integration suite on the Intel Mac: 193/216 passed,
+  0 failed, 23 skipped (22 need `bin/runc-x86_64`, 1 is nested virt, now `unsupported`),
+  in 255 s with `-m 4`; with runc v1.5.1 amd64 in the initfs the 22 runc tests pass too:
+  215/216, the one skip being nested virt [v: runs]. After rebuilding the initfs, remove
+  `bin/init.block`, or the suite keeps using the old one [v: `Suite.swift` `bootstrap`].
+- **F-linux-glibc-2604** — a native glibc build on Ubuntu 26.04 fails in
+  `ContainerizationOS/Mount.swift:84-90`: `UInt32` mount flags where `Mount.Flag` (`Int`) is
+  expected [v: acola build on acola-builder]. Upstream's dev image is Ubuntu 24.04 (noble).
+  Linux hosts only; not part of this plan.
+- **F-suite-rlimit-musl** — the integration suite does not build against the musl SDK:
+  `adjustLimits` uses glibc's `__rlimit_resource_t` [v: `Suite.swift:433`]. Linux hosts
+  only; not part of this plan.
+- **F-docker-path** — under Docker (OrbStack, amd64): `make linux-image` builds the dev image
+  in ~5 min, so the Zig change works; `make vminitd` builds static x86-64 `vminitd`/`vmexec`
+  in ~9 min [v: subagent logs]. `make init` and `make -C kernel` under Docker were not run to
+  the end (stopped). During the run OrbStack's Docker lost every image and volume, with its
+  own content-store errors in `~/.orbstack/log/vmgr.log`; no command of the test deleted
+  anything [v: the subagent's commands]. Cause unknown [?].

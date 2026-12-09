@@ -35,7 +35,7 @@ Marks: **[v]** checked, with how; **[i]** inferred; **[?]** to check.
 | # | Block | Repo | Needs | Change |
 |---|---|---|---|---|
 | B0 | Spike: boot an amd64 guest with `cctl` on an Intel Mac; answers Q1, Q6 | containerization | Q3 | [`intel-vz-spike`](../../changes/archive/2026-12-09-intel-vz-spike/) (archived) |
-| B1 | Host-arch defaults: kernel fetch, initfs/init image, `cctl`, Rosetta errors instead of `fatalError`; refuse nested virt on x86_64 (D-no-nested-virt); bzImage as the Intel kernel (F-boot-bzimage); integration suite on Intel (F-suite-arm64, F-suite-reap-macos); guest build without Apple's `container` (D-guest-build) | containerization | B0 | — |
+| B1 | Host-arch defaults: kernel fetch, initfs/init image, `cctl`, Rosetta errors instead of `fatalError`; refuse nested virt on x86_64 (D-no-nested-virt); bzImage as the Intel kernel (F-boot-bzimage); integration suite on Intel (F-suite-arm64, F-suite-reap-macos); guest build without Apple's `container` (D-guest-build) | containerization | B0 | [`intel-host-defaults`](../../changes/archive/2026-12-09-intel-host-defaults/) (archived) |
 | B2 | Multi-arch init image (`vminit`) published with an amd64 variant | containerization | B1 | — |
 | B3 | CLI host-arch defaults: kernel install/default, kernel URL, `defaultRosetta`, machine platform, test fixtures | container | B1, B2 | — |
 | B4 | Builder on Intel: amd64 builder image, no Rosetta | container | B3, Q2 | — |
@@ -62,6 +62,6 @@ thing), arm64 guests on Intel (no emulation; D-amd64-only).
 | Q2 | Does `ghcr.io/apple/container-builder-shim/builder` publish `linux/amd64`? If not, can the fork build one? | B4 | `container image inspect` / registry manifest; its repo |
 | Q3 | Which Intel Mac runs macOS 26 for the spike and tests? | B0, B6 | **Answered:** MacBookPro16,2 (13" 2020), Core i5-1038NG7 (4C/8T), 16 GB, macOS 26.7.3 (25G342), `kern.hv_support` 1 [v: `sysctl`, `sw_vers`] |
 | Q4 | Is there a CI runner that is an Intel Mac with macOS 26 and can start VZ VMs? | B6 | hosted runners usually cannot nest VZ; else self-hosted |
-| Q5 | Does the kata `amd64` kernel (default kernel URL, arch swapped) boot under VZ on Intel, or do we ship `kernel/config-x86_64`'s build? | B1, B3 | open; Q1 says it must be kata's bzImage (`vmlinuz`), not its ELF image |
+| Q5 | Does the kata `amd64` kernel (default kernel URL, arch swapped) boot under VZ on Intel, or do we ship `kernel/config-x86_64`'s build? | B1, B3 | **Answered:** kata's `vmlinuz.container` boots (F-kata-amd64); `make fetch-default-kernel` installs it |
 | Q6 | Do networking (vmnet), virtiofs and vsock behave on Intel as on Apple silicon? | B0 | **Answered:** yes: NAT networking, virtiofs read/write, exec over vsock (F-spike-run) |
 | Q7 | Offer any of this upstream, given F-upstream? | — | after B3; arch-neutral patches only |
