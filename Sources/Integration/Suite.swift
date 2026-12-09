@@ -322,12 +322,14 @@ struct IntegrationSuite: AsyncParsableCommand {
         // container on the failure path too (see RuncTests), or this unlinks
         // the clones out from under a still-running VM.
         if self.maxConcurrency == 1 {
-            let preserve = fsPath.absolutePath()
+            // Entries are direct children of testDir; compare names, as the
+            // listing may spell testDir differently (/var vs /private/var on macOS).
+            let preserve = fsPath.lastPathComponent
             if let entries = try? FileManager.default.contentsOfDirectory(
                 at: Self.testDir,
                 includingPropertiesForKeys: nil
             ) {
-                for url in entries where url.absolutePath() != preserve {
+                for url in entries where url.lastPathComponent != preserve {
                     try? FileManager.default.removeItem(at: url)
                 }
             }

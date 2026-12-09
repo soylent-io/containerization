@@ -2182,7 +2182,11 @@ extension IntegrationSuite {
         try? FileManager.default.removeItem(at: dir)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
+        #if arch(arm64)
         let platform = Platform(arch: "arm64", os: "linux", variant: "v8")
+        #else
+        let platform = SystemPlatform.linuxHost.ociPlatform()
+        #endif
         let manifest = try await image.manifest(for: platform)
         for layer in manifest.layers {
             let content = try await image.getContent(digest: layer.digest)

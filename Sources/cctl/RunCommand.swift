@@ -200,7 +200,7 @@ extension Application {
 
             let kernel = Kernel(
                 path: URL(fileURLWithPath: kernel),
-                platform: .linuxArm
+                platform: .linuxHost
             )
 
             // Choose network implementation based on macOS version
@@ -358,10 +358,8 @@ extension Application {
             image: Containerization.Image,
             imageReference: String
         ) async throws -> [String] {
-            // We hardcode linux arm64 for the kernel above, then proceed to use Platform.current in
-            // ContainerManager.create. This means it will always default have to be arm64, so we
-            // read that config directly.
-            let imageConfig = try await image.config(for: .arm64).config
+            // The kernel above and ContainerManager.create both use the host platform.
+            let imageConfig = try await image.config(for: .current).config
             return try Application.resolveProcessArguments(
                 arguments: arguments,
                 entrypointOverride: entrypointOverride,

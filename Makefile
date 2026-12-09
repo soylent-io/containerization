@@ -75,7 +75,18 @@ LIBARCHIVE_UPSTREAM_REPO := https://github.com/libarchive/libarchive
 LIBARCHIVE_UPSTREAM_VERSION := v3.7.7
 LIBARCHIVE_LOCAL_DIR := workdir/libarchive
 
-KATA_BINARY_PACKAGE := https://github.com/kata-containers/kata-containers/releases/download/3.17.0/kata-static-3.17.0-arm64.tar.xz
+KATA_VERSION := 3.17.0
+KATA_ARCH := $(if $(filter $(KERNEL_ARCH),x86_64),amd64,arm64)
+KATA_BINARY_PACKAGE := https://github.com/kata-containers/kata-containers/releases/download/$(KATA_VERSION)/kata-static-$(KATA_VERSION)-$(KATA_ARCH).tar.xz
+# The kata kernel to install: Virtualization.framework boots the uncompressed
+# Image on arm64 and only the bzImage on x86_64.
+ifeq ($(KERNEL_ARCH),x86_64)
+KATA_KERNEL := vmlinuz.container
+DEFAULT_KERNEL := vmlinuz-x86_64
+else
+KATA_KERNEL := vmlinux.container
+DEFAULT_KERNEL := vmlinux-$(KERNEL_ARCH)
+endif
 CLOUD_HYPERVISOR_VERSION := v52.0
 CLOUD_HYPERVISOR_REPO := https://github.com/cloud-hypervisor/cloud-hypervisor.git
 CLOUD_HYPERVISOR_URL := https://github.com/cloud-hypervisor/cloud-hypervisor/releases/download/$(CLOUD_HYPERVISOR_VERSION)/cloud-hypervisor-static-aarch64
@@ -524,12 +535,12 @@ fetch-default-kernel:
 ifeq (,$(wildcard .local/kata.tar.gz))
 	@curl -SsL -o .local/kata.tar.gz ${KATA_BINARY_PACKAGE}
 endif
-ifeq (,$(wildcard .local/vmlinux-$(KERNEL_ARCH)))
-	@tar -zxf .local/kata.tar.gz -C .local/ --strip-components=1
-	@cp -L .local/opt/kata/share/kata-containers/vmlinux.container .local/vmlinux-$(KERNEL_ARCH)
+ifeq (,$(wildcard .local/$(DEFAULT_KERNEL)))
+	@tar -xf .local/kata.tar.gz -C .local/ --strip-components=1
+	@cp -L .local/opt/kata/share/kata-containers/$(KATA_KERNEL) .local/$(DEFAULT_KERNEL)
 endif
-ifeq (,$(wildcard bin/vmlinux-$(KERNEL_ARCH)))
-	@cp .local/vmlinux-$(KERNEL_ARCH) bin/vmlinux-$(KERNEL_ARCH)
+ifeq (,$(wildcard bin/$(DEFAULT_KERNEL)))
+	@cp .local/$(DEFAULT_KERNEL) bin/$(DEFAULT_KERNEL)
 endif
 
 .PHONY: fetch-cloud-hypervisor
