@@ -7,6 +7,6 @@
   manifest), but stores one platform per reference, so the multi-arch tag is assembled from
   the two pushed tags. `imagetools` is on the hosted runner; no extra download.
 - **D3 — tags.** `<version>` is the multi-arch tag; `<version>-arm64` / `-amd64` stay
-  published, as the index's sources. Fork versions carry a suffix (e.g. `0.59.0-intel.1`) so
+  published, as the index's sources. Fork versions carry a suffix (e.g. `0.59.0-multiarch.1`) so
   they never collide with upstream's.
 - **D4 — no runc**, as upstream's published image.
