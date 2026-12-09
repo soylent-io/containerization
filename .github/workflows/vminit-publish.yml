@@ -1,0 +1,135 @@
+name: Publish vminit
+
+# Builds the init image for linux/arm64 and linux/amd64 and pushes one
+# multi-arch tag, ghcr.io/<owner>/containerization/vminit:<version>.
+# Runs on GitHub-hosted Linux only: building and pushing the image boots no VM.
+
+permissions:
+  contents: read
+
+on:
+  push:
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Image tag
+        required: true
+        type: string
+
+env:
+  VERSION: ${{ inputs.version || github.ref_name }}
+
+jobs:
+  swift-version:
+    name: Determine Swift version
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.version.outputs.image }}
+    steps:
+      - name: Checkout .swift-version
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8  # v6
+        with:
+          sparse-checkout: .swift-version
+          sparse-checkout-cone-mode: false
+
+      - name: Read Swift version
+        id: version
+        run: echo "image=swift:$(cat .swift-version)-noble" >> "$GITHUB_OUTPUT"
+
+  guest:
+    name: Build initfs (${{ matrix.arch }})
+    needs: swift-version
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    container: ${{ needs.swift-version.outputs.image }}
+    strategy:
+      matrix:
+        arch: [aarch64, x86_64]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8  # v6
+
+      - name: Install system dependencies
+        run: apt-get update && apt-get install -y curl make e2fsprogs libarchive-dev libbz2-dev liblzma-dev libssl-dev
+
+      - name: Install Static Linux SDK
+        run: make -C vminitd linux-sdk
+
+      - name: Build vminitd (static musl)
+        run: make -C vminitd MUSL_ARCH=${{ matrix.arch }} BUILD_CONFIGURATION=release
+
+      - name: Build rootfs
+        run: ./scripts/build-initfs.sh --vminitd vminitd/bin/vminitd --vmexec vminitd/bin/vmexec --ext4 bin/initfs.ext4 --tar bin/init.rootfs.tar.gz
+
+      - name: Upload rootfs
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6
+        with:
+          name: rootfs-${{ matrix.arch }}
+          path: bin/init.rootfs.tar.gz
+          if-no-files-found: error
+
+  push:
+    name: Push per-arch images
+    needs: [swift-version, guest]
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    container: ${{ needs.swift-version.outputs.image }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8  # v6
+
+      - name: Install system dependencies
+        run: apt-get update && apt-get install -y make libarchive-dev libbz2-dev liblzma-dev libssl-dev
+
+      - name: Build cctl
+        run: swift build -c release --disable-automatic-resolution --product cctl
+
+      - name: Download rootfs
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7
+        with:
+          pattern: rootfs-*
+
+      - name: Create and push images
+        env:
+          REGISTRY_HOST: ghcr.io
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          REPO: ghcr.io/${{ github.repository }}/vminit
+        run: |
+          set -eu
+          REPO=$(echo "$REPO" | tr '[:upper:]' '[:lower:]')
+          cctl=$(swift build -c release --show-bin-path)/cctl
+          for p in aarch64:linux/arm64/v8:arm64 x86_64:linux/amd64:amd64; do
+            arch=${p%%:*}; rest=${p#*:}; platform=${rest%:*}; suffix=${rest#*:}
+            ref="$REPO:$VERSION-$suffix"
+            "$cctl" rootfs create --platform-string "$platform" --image "$ref" \
+              --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+              "rootfs-$arch/init.rootfs.tar.gz"
+            "$cctl" images push "$ref"
+          done
+
+  index:
+    name: Push multi-arch tag
+    needs: push
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Log in to ghcr.io
+        run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Create index
+        env:
+          REPO: ghcr.io/${{ github.repository }}/vminit
+        run: |
+          set -eu
+          REPO=$(echo "$REPO" | tr '[:upper:]' '[:lower:]')
+          docker buildx imagetools create -t "$REPO:$VERSION" "$REPO:$VERSION-arm64" "$REPO:$VERSION-amd64"
+          docker buildx imagetools inspect "$REPO:$VERSION"
