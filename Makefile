@@ -135,7 +135,55 @@ comma := ,
 #       for linux-integration to pass `--kernel kernel/vmlinux-<arch>` so
 #       /dev/kvm is exposed in the dev container's Linux VM (the kata kernel
 #       fetched by `make fetch-default-kernel` does not enable KVM).
-define linux_run
+#
+# LINUX_RUNNER picks where it runs:
+#   docker    (default) the dev image under Docker
+#   acola     a remote Linux host through acola (ACOLA_HOST); the host needs
+#             Swift $(SWIFT_VERSION) with its Static Linux SDK and e2fsprogs
+#   container the dev image under apple/container
+LINUX_RUNNER ?= docker
+ACOLA_HOST ?=
+ACOLA_SCRATCH_ROOT ?= \$$HOME/.cache/containerization-scratch
+
+linux_run = $(call linux_run_$(LINUX_RUNNER),$(1),$(2))
+
+define linux_run_docker
+	@if ! command -v docker > /dev/null 2>&1; then \
+		echo "Error: 'docker' not found. Install Docker, or set LINUX_RUNNER=acola or LINUX_RUNNER=container"; \
+		exit 1; \
+	fi
+	@if ! docker image inspect $(LINUX_DEV_IMAGE) > /dev/null 2>&1; then \
+		echo "Building Linux dev container image..."; \
+		$(MAKE) linux-image; \
+	fi
+	@mkdir -p $(ROOT_DIR)/.local/integration-cache
+	@if ! docker volume inspect $(LINUX_BUILD_VOLUME) > /dev/null 2>&1; then \
+		echo "Creating Linux build volume $(LINUX_BUILD_VOLUME)..."; \
+		docker volume create $(LINUX_BUILD_VOLUME) > /dev/null; \
+	fi
+	@docker run --rm $$([ -t 1 ] && echo --tty) \
+		--env SCRATCH_ROOT=$(LINUX_SCRATCH_ROOT) \
+		--env XDG_CACHE_HOME=$(LINUX_SHARED_CACHE) \
+		-v $(ROOT_DIR):/workspace \
+		-v $(LINUX_BUILD_VOLUME):$(LINUX_SCRATCH_ROOT) \
+		-v $(ROOT_DIR)/.local/integration-cache:/root/.local/share/com.apple.containerization \
+		-w /workspace $(LINUX_DEV_IMAGE) \
+		bash -c "$(1)"
+endef
+
+define linux_run_acola
+	@if ! command -v acola > /dev/null 2>&1; then \
+		echo "Error: 'acola' not found. See https://github.com/soylent-io/acola"; \
+		exit 1; \
+	fi
+	@if [ -z "$(ACOLA_HOST)" ]; then \
+		echo "Error: set ACOLA_HOST to the acola build host"; \
+		exit 1; \
+	fi
+	@acola $(ACOLA_HOST) -- bash -c "export SCRATCH_ROOT=$(ACOLA_SCRATCH_ROOT) && $(1)"
+endef
+
+define linux_run_container
 	@if ! command -v container > /dev/null 2>&1; then \
 		echo "Error: 'container' CLI not found. Install from https://github.com/apple/container"; \
 		exit 1; \
@@ -173,7 +221,7 @@ endif
 ifeq ($(UNAME_S),Darwin)
 .PHONY: linux-image
 linux-image:
-	@container build \
+	@$(if $(filter container,$(LINUX_RUNNER)),container,docker) build \
 		--progress plain \
 		-f images/linux-dev/Dockerfile \
 		--build-arg SWIFT_VERSION=$(SWIFT_VERSION) \

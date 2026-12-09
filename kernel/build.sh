@@ -38,13 +38,26 @@ case "${TARGET_ARCH}" in
     ;;
 esac
 
-mkdir -p /kbuild
-tar -xf /kernel/source.tar.xz -C /kbuild --strip-components=1
-cp "/kernel/${CONFIG}" /kbuild/.config
+# KERNEL_DIR holds the configs and receives the image; KBUILD_DIR is the build
+# tree; KERNEL_SOURCE is the source tarball. The defaults are the build
+# container's paths.
+KERNEL_DIR="${KERNEL_DIR:-/kernel}"
+KBUILD_DIR="${KBUILD_DIR:-/kbuild}"
+KERNEL_SOURCE="${KERNEL_SOURCE:-${KERNEL_DIR}/source.tar.xz}"
+
+rm -rf "${KBUILD_DIR}"
+mkdir -p "${KBUILD_DIR}"
+tar -xf "${KERNEL_SOURCE}" -C "${KBUILD_DIR}" --strip-components=1
+cp "${KERNEL_DIR}/${CONFIG}" "${KBUILD_DIR}/.config"
 
 (
-  cd /kbuild
+  cd "${KBUILD_DIR}"
   make ARCH="${KARCH}" CROSS_COMPILE="${CROSS_COMPILE}" olddefconfig && \
     make ARCH="${KARCH}" CROSS_COMPILE="${CROSS_COMPILE}" -j$((`nproc`-1)) LOCALVERSION="${LOCALVERSION}" && \
-    cp "${IMAGE_PATH}" "/kernel/${OUTPUT_NAME}"
+    cp "${IMAGE_PATH}" "${KERNEL_DIR}/${OUTPUT_NAME}"
+  # x86_64: also keep the uncompressed ELF image, for boot loaders that
+  # do not take a bzImage.
+  if [ "${KARCH}" = x86_64 ]; then
+    cp vmlinux "${KERNEL_DIR}/vmlinux-x86_64"
+  fi
 )
