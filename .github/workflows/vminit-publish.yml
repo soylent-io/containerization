@@ -3,12 +3,16 @@ name: Publish vminit
 # Builds the init image for linux/arm64 and linux/amd64 and pushes it as one
 # multi-arch tag, ghcr.io/<owner>/containerization/vminit:<version>.
 # Runs on GitHub-hosted Linux only: building and pushing the image boots no VM.
+# A push to intel-host (the default branch) builds without publishing, which
+# also fills the SwiftPM caches that tag runs can restore.
 
 permissions:
   contents: read
 
 on:
   push:
+    branches:
+      - intel-host
     tags:
       - "[0-9]+.[0-9]+.[0-9]+*"
   workflow_dispatch:
@@ -52,10 +56,17 @@ jobs:
         uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8  # v6
 
       - name: Install system dependencies
-        run: apt-get update && apt-get install -y curl make e2fsprogs libarchive-dev libbz2-dev liblzma-dev libssl-dev
+        run: apt-get update && apt-get install -y curl make zstd e2fsprogs libarchive-dev libbz2-dev liblzma-dev libssl-dev
 
       - name: Install Static Linux SDK
         run: make -C vminitd linux-sdk
+
+      - name: Cache vminitd build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: vminitd/.build
+          key: vminitd-${{ matrix.arch }}-${{ hashFiles('.swift-version', 'Package.resolved', 'vminitd/Package.resolved') }}-${{ hashFiles('Package.swift', 'Sources/**', 'vminitd/Package.swift', 'vminitd/Sources/**') }}
+          restore-keys: vminitd-${{ matrix.arch }}-${{ hashFiles('.swift-version', 'Package.resolved', 'vminitd/Package.resolved') }}-
 
       - name: Build vminitd (static musl)
         run: make -C vminitd MUSL_ARCH=${{ matrix.arch }} BUILD_CONFIGURATION=release
@@ -70,29 +81,54 @@ jobs:
           path: bin/init.rootfs.tar.gz
           if-no-files-found: error
 
+  cctl:
+    name: Build cctl
+    needs: swift-version
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    container: ${{ needs.swift-version.outputs.image }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8  # v6
+
+      - name: Install system dependencies
+        run: apt-get update && apt-get install -y make zstd libarchive-dev libbz2-dev liblzma-dev libssl-dev
+
+      - name: Cache cctl build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .build
+          key: cctl-${{ hashFiles('.swift-version', 'Package.resolved') }}-${{ hashFiles('Package.swift', 'Sources/**') }}
+          restore-keys: cctl-${{ hashFiles('.swift-version', 'Package.resolved') }}-
+
+      - name: Build cctl
+        run: |
+          swift build -c release --disable-automatic-resolution --product cctl
+          mkdir -p out && cp "$(swift build -c release --show-bin-path)/cctl" out/
+
+      - name: Upload cctl
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6
+        with:
+          name: cctl
+          path: out/cctl
+          if-no-files-found: error
+
   push:
     name: Push image
-    needs: [swift-version, guest]
-    timeout-minutes: 30
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    needs: [swift-version, guest, cctl]
+    timeout-minutes: 15
     runs-on: ubuntu-24.04
     container: ${{ needs.swift-version.outputs.image }}
     permissions:
       contents: read
       packages: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8  # v6
-
       - name: Install system dependencies
-        run: apt-get update && apt-get install -y make libarchive-dev libbz2-dev liblzma-dev libssl-dev
+        run: apt-get update && apt-get install -y libarchive-dev libbz2-dev liblzma-dev libssl-dev
 
-      - name: Build cctl
-        run: swift build -c release --disable-automatic-resolution --product cctl
-
-      - name: Download rootfs
+      - name: Download cctl and rootfs
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7
-        with:
-          pattern: rootfs-*
 
       - name: Create and push image
         env:
@@ -103,10 +139,10 @@ jobs:
         run: |
           set -eu
           ref=$(echo "$REPO" | tr '[:upper:]' '[:lower:]'):$VERSION
-          cctl=$(swift build -c release --show-bin-path)/cctl
-          "$cctl" rootfs create --image "$ref" \
+          chmod +x cctl/cctl
+          cctl/cctl rootfs create --image "$ref" \
             --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
             --platform-string linux/arm64/v8 --platform-string linux/amd64 \
             rootfs-aarch64/init.rootfs.tar.gz rootfs-x86_64/init.rootfs.tar.gz
-          "$cctl" images push "$ref"
-          "$cctl" images get "$ref"
+          cctl/cctl images push "$ref"
+          cctl/cctl images get "$ref"
