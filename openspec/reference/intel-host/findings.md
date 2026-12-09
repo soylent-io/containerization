@@ -157,3 +157,15 @@ Marks as in `README.md`.
   index with one manifest, `linux/arm64/v8` [v: registry API]. It is pushed by
   `containerization-build-template.yml` from Apple's self-hosted Mac runner, jobs guarded with
   `github.repository == 'apple/containerization'` [v: read].
+
+## macOS versions (2026-12-09)
+
+- **F-macos15-min** — `Package.swift` of both repositories declares `.macOS("15")`
+  [v: read]. Containerization gates macOS 26 APIs with `#available(macOS 26, *)` and falls
+  back on 15 (e.g. `cctl run`: `VmnetNetwork` on 26, NAT attachment before) [v: grep:
+  24 uses of 26, 9 of 15.0, 1 of 15.4]. Upstream supports macOS 15 with limits: isolated
+  containers, the default network only, possible subnet mismatch
+  (`container/docs/technical-overview.md`, "macOS 15 limitations") [v: read]. macOS 26 runs
+  on four Intel Macs (MacBook Pro 16" 2019, MacBook Pro 13" 2020 with four Thunderbolt 3
+  ports, iMac 2020, Mac Pro 2019); macOS 15 on most 2018+ Intel Macs [i: Apple's
+  compatibility lists]. Nothing in B0–B2 needs macOS 26 [v: the diffs].

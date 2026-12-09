@@ -50,3 +50,12 @@ same `vminitd/bin/` and `bin/initfs.ext4` / `bin/init.rootfs.tar.gz` for `make i
 Apple's `container` path stays selectable. The Makefile's `LINUX_RUNNER` picks one: `docker`
 (default), `acola` (with `ACOLA_HOST`) or `container`. The acola host setup is in
 `README.x86_64.md`.
+
+## D-macos-15 — macOS 26 and 15; not 14 or earlier
+
+2026-12-09. macOS 26 runs on four Intel models only; macOS 15 on most 2018+ Intel Macs
+(F-macos15-min). Both packages already target macOS 15, with `#available(macOS 26)`
+fallbacks, so 15 costs testing, not code: it is supported within upstream's documented
+macOS 15 limits, once an Intel Mac with 15 has run the checks (B8, Q8). macOS 14 and earlier
+would need a lower package minimum and fallbacks for macOS 15 APIs, kept in the fork for
+good, against upstream; out of scope.

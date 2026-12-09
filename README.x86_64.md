@@ -1,7 +1,8 @@
 # Containerization on Intel (x86_64) Macs
 
 This fork runs Containerization on Intel Macs with macOS 26: Linux `amd64` guests on
-Virtualization.framework. Upstream supports Apple silicon only. The plan, findings and decisions
+Virtualization.framework. macOS 15 is targeted too, within upstream's macOS 15 limits, but not
+yet tested on Intel. Upstream supports Apple silicon only. The plan, findings and decisions
 are in `openspec/reference/intel-host/`.
 
 Limits on Intel: no Rosetta, no nested virtualization, `linux/amd64` images only.

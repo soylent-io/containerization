@@ -1,6 +1,7 @@
 # Intel host support — reference
 
-Goal: run `container` and Containerization on an Intel (x86_64) Mac with macOS 26,
+Goal: run `container` and Containerization on an Intel (x86_64) Mac with macOS 26, and with
+macOS 15 within upstream's macOS 15 limits (D-macos-15),
 guests `linux/amd64`, on Virtualization.framework. Upstream supports Apple silicon only
 (`findings.md`, F-upstream). It is not a spec: what is built is in `openspec/specs/`, and the
 block in progress is its change in `openspec/changes/`.
@@ -42,6 +43,7 @@ Marks: **[v]** checked, with how; **[i]** inferred; **[?]** to check.
 | B5 | Packaging: universal (or x86_64) binaries and installer with the amd64 kernel | container | B3 | — |
 | B6 | CI: x86_64 macOS build job; VM tests on Intel hardware where a runner exists | both | B1, Q4 | — |
 | B7 | Docs: requirements, Intel limits (no Rosetta, no nested virt, amd64 images only) | both | B3 | — |
+| B8 | macOS 15 on Intel: rerun B0/B1's checks, the integration suite and B3's `container run` on an Intel Mac with macOS 15; record what differs | both | B3, Q8 | — |
 
 Why this order:
 
@@ -52,7 +54,7 @@ Why this order:
   works without it.
 
 Out of scope: nested virtualization on Intel (D-no-nested-virt), Rosetta on Intel (no such
-thing), arm64 guests on Intel (no emulation; D-amd64-only).
+thing), arm64 guests on Intel (no emulation; D-amd64-only), macOS 14 and earlier (D-macos-15).
 
 ## Open questions
 
@@ -64,4 +66,5 @@ thing), arm64 guests on Intel (no emulation; D-amd64-only).
 | Q4 | Is there a CI runner that is an Intel Mac with macOS 26 and can start VZ VMs? | B6 | hosted runners usually cannot nest VZ; else self-hosted |
 | Q5 | Does the kata `amd64` kernel (default kernel URL, arch swapped) boot under VZ on Intel, or do we ship `kernel/config-x86_64`'s build? | B1, B3 | **Answered:** kata's `vmlinuz.container` boots (F-kata-amd64); `make fetch-default-kernel` installs it |
 | Q6 | Do networking (vmnet), virtiofs and vsock behave on Intel as on Apple silicon? | B0 | **Answered:** yes: NAT networking, virtiofs read/write, exec over vsock (F-spike-run) |
-| Q7 | Offer any of this upstream, given F-upstream? | — | after B3; arch-neutral patches only |
+| Q7 | Offer any of this upstream, given F-upstream? | — | after B3; arch-neutral patches only. Opened: apple/containerization#1042 (host platform), #1043 (multi-arch `vminit`) |
+| Q8 | Is there an Intel Mac with macOS 15 to test on? | B8 | macOS VMs on VZ need Apple silicon, so a real machine (2018+ Intel Mac) |
