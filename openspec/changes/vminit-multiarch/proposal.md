@@ -9,9 +9,10 @@ An Intel host needs an amd64 variant. Block B2 of `openspec/reference/intel-host
 
 - New workflow `.github/workflows/vminit-publish.yml`, on a version tag or by hand: builds
   `vminitd` and the rootfs for aarch64 and x86_64 on GitHub-hosted Ubuntu, creates both
-  images with `cctl rootfs create` on Linux, pushes them as `<version>-arm64` and
-  `<version>-amd64`, and joins them into one multi-arch tag,
+  multi-arch image with one `cctl rootfs create` on Linux, and pushes it as
   `ghcr.io/soylent-io/containerization/vminit:<version>`.
+- `cctl rootfs create` takes one `--platform-string` per rootfs (upstream PR
+  apple/containerization#1043, cherry-picked).
 - No VM tests in it (B6); upstream's workflows stay as they are.
 
 ## Capabilities

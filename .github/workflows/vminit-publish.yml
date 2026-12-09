@@ -1,6 +1,6 @@
 name: Publish vminit
 
-# Builds the init image for linux/arm64 and linux/amd64 and pushes one
+# Builds the init image for linux/arm64 and linux/amd64 and pushes it as one
 # multi-arch tag, ghcr.io/<owner>/containerization/vminit:<version>.
 # Runs on GitHub-hosted Linux only: building and pushing the image boots no VM.
 
@@ -71,7 +71,7 @@ jobs:
           if-no-files-found: error
 
   push:
-    name: Push per-arch images
+    name: Push image
     needs: [swift-version, guest]
     timeout-minutes: 30
     runs-on: ubuntu-24.04
@@ -94,7 +94,7 @@ jobs:
         with:
           pattern: rootfs-*
 
-      - name: Create and push images
+      - name: Create and push image
         env:
           REGISTRY_HOST: ghcr.io
           REGISTRY_USERNAME: ${{ github.actor }}
@@ -102,34 +102,11 @@ jobs:
           REPO: ghcr.io/${{ github.repository }}/vminit
         run: |
           set -eu
-          REPO=$(echo "$REPO" | tr '[:upper:]' '[:lower:]')
+          ref=$(echo "$REPO" | tr '[:upper:]' '[:lower:]'):$VERSION
           cctl=$(swift build -c release --show-bin-path)/cctl
-          for p in aarch64:linux/arm64/v8:arm64 x86_64:linux/amd64:amd64; do
-            arch=${p%%:*}; rest=${p#*:}; platform=${rest%:*}; suffix=${rest#*:}
-            ref="$REPO:$VERSION-$suffix"
-            "$cctl" rootfs create --platform-string "$platform" --image "$ref" \
-              --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
-              "rootfs-$arch/init.rootfs.tar.gz"
-            "$cctl" images push "$ref"
-          done
-
-  index:
-    name: Push multi-arch tag
-    needs: push
-    timeout-minutes: 10
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - name: Log in to ghcr.io
-        run: echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-
-      - name: Create index
-        env:
-          REPO: ghcr.io/${{ github.repository }}/vminit
-        run: |
-          set -eu
-          REPO=$(echo "$REPO" | tr '[:upper:]' '[:lower:]')
-          docker buildx imagetools create -t "$REPO:$VERSION" "$REPO:$VERSION-arm64" "$REPO:$VERSION-amd64"
-          docker buildx imagetools inspect "$REPO:$VERSION"
+          "$cctl" rootfs create --image "$ref" \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            --platform-string linux/arm64/v8 --platform-string linux/amd64 \
+            rootfs-aarch64/init.rootfs.tar.gz rootfs-x86_64/init.rootfs.tar.gz
+          "$cctl" images push "$ref"
+          "$cctl" images get "$ref"

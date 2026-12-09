@@ -1,6 +1,7 @@
 ## 1. Workflow (containerization)
 
-- [x] 1.1 `.github/workflows/vminit-publish.yml`: guest matrix, per-arch push, index
+- [x] 1.1 `.github/workflows/vminit-publish.yml`: guest matrix, one `cctl` push
+- [x] 1.1a `cctl rootfs create` with several platforms (#1043, cherry-picked)
 - [ ] 1.2 Run it from a tag; the index lists `linux/arm64/v8` and `linux/amd64`
 
 ## 2. Checks (Intel Mac)
