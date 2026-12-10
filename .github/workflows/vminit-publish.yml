@@ -1,0 +1,178 @@
+name: Publish vminit
+
+# Builds the init image for linux/arm64 and linux/amd64 and pushes it as one
+# multi-arch tag, ghcr.io/<owner>/containerization/vminit:<version>.
+# Runs on GitHub-hosted Linux only: building and pushing the image boots no VM.
+# A push to intel-host (the default branch) builds without publishing, which
+# also fills the SwiftPM caches that tag runs can restore.
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push replaces an older run; tag runs publish and are never cut short.
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - intel-host
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Image tag
+        required: true
+        type: string
+
+env:
+  VERSION: ${{ inputs.version || github.ref_name }}
+
+jobs:
+  swift-version:
+    name: Determine Swift version
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.version.outputs.image }}
+    steps:
+      - name: Checkout .swift-version
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8  # v6
+        with:
+          sparse-checkout: .swift-version
+          sparse-checkout-cone-mode: false
+
+      - name: Read Swift version
+        id: version
+        run: echo "image=swift:$(cat .swift-version)-noble" >> "$GITHUB_OUTPUT"
+
+  guest:
+    name: Build initfs (${{ matrix.arch }})
+    needs: swift-version
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    container: ${{ needs.swift-version.outputs.image }}
+    strategy:
+      matrix:
+        arch: [aarch64, x86_64]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8  # v6
+        with:
+          fetch-depth: 0
+
+      - name: Install system dependencies
+        run: apt-get update && apt-get install -y git-restore-mtime curl make zstd e2fsprogs libarchive-dev libbz2-dev liblzma-dev libssl-dev
+
+      # Unchanged sources keep their last-commit mtime, so the cached build
+      # sees them as up to date (a checkout stamps every file with "now").
+      - name: Restore file mtimes
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE" && git restore-mtime
+
+      # Restored, not reinstalled: a fresh install gives the SDK new mtimes,
+      # which makes SwiftPM rebuild everything in the cached vminitd build.
+      - name: Cache Static Linux SDK
+        id: sdk
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .swift-sdks
+          # One SDK bundle targets both architectures.
+          key: swift-sdk-${{ hashFiles('.swift-version', 'vminitd/Makefile') }}
+
+      - name: Install Static Linux SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: make -C vminitd linux-sdk SWIFT_SDKS_PATH=$GITHUB_WORKSPACE/.swift-sdks
+
+      - name: Cache vminitd build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: vminitd/.build
+          key: vminitd-${{ matrix.arch }}-${{ hashFiles('.swift-version', 'vminitd/Makefile', 'Package.resolved', 'vminitd/Package.resolved') }}-${{ hashFiles('Package.swift', 'Sources/**', 'vminitd/Package.swift', 'vminitd/Sources/**') }}
+          restore-keys: vminitd-${{ matrix.arch }}-${{ hashFiles('.swift-version', 'vminitd/Makefile', 'Package.resolved', 'vminitd/Package.resolved') }}-
+
+      - name: Build vminitd (static musl)
+        run: make -C vminitd MUSL_ARCH=${{ matrix.arch }} BUILD_CONFIGURATION=release SWIFT_SDKS_PATH=$GITHUB_WORKSPACE/.swift-sdks
+
+      - name: Build rootfs
+        run: ./scripts/build-initfs.sh --vminitd vminitd/bin/vminitd --vmexec vminitd/bin/vmexec --ext4 bin/initfs.ext4 --tar bin/init.rootfs.tar.gz
+
+      - name: Upload rootfs
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6
+        with:
+          name: rootfs-${{ matrix.arch }}
+          path: bin/init.rootfs.tar.gz
+          if-no-files-found: error
+
+  cctl:
+    name: Build cctl
+    needs: swift-version
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    container: ${{ needs.swift-version.outputs.image }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8  # v6
+        with:
+          fetch-depth: 0
+
+      - name: Install system dependencies
+        run: apt-get update && apt-get install -y git-restore-mtime make zstd libarchive-dev libbz2-dev liblzma-dev libssl-dev
+
+      # Unchanged sources keep their last-commit mtime, so the cached build
+      # sees them as up to date (a checkout stamps every file with "now").
+      - name: Restore file mtimes
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE" && git restore-mtime
+
+      - name: Cache cctl build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .build
+          key: cctl-${{ hashFiles('.swift-version', 'Package.resolved') }}-${{ hashFiles('Package.swift', 'Sources/**') }}
+          restore-keys: cctl-${{ hashFiles('.swift-version', 'Package.resolved') }}-
+
+      - name: Build cctl
+        run: |
+          swift build -c release --disable-automatic-resolution --product cctl
+          mkdir -p out && cp "$(swift build -c release --show-bin-path)/cctl" out/
+
+      - name: Upload cctl
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6
+        with:
+          name: cctl
+          path: out/cctl
+          if-no-files-found: error
+
+  push:
+    name: Push image
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    needs: [swift-version, guest, cctl]
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    container: ${{ needs.swift-version.outputs.image }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Install system dependencies
+        run: apt-get update && apt-get install -y libarchive-dev libbz2-dev liblzma-dev libssl-dev
+
+      - name: Download cctl and rootfs
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7
+
+      - name: Create and push image
+        env:
+          REGISTRY_HOST: ghcr.io
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          REPO: ghcr.io/${{ github.repository }}/vminit
+        run: |
+          set -eu
+          ref=$(echo "$REPO" | tr '[:upper:]' '[:lower:]'):$VERSION
+          chmod +x cctl/cctl
+          cctl/cctl rootfs create --image "$ref" \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            --platform-string linux/arm64/v8 --platform-string linux/amd64 \
+            rootfs-aarch64/init.rootfs.tar.gz rootfs-x86_64/init.rootfs.tar.gz
+          cctl/cctl images push "$ref"
+          cctl/cctl images get "$ref"
