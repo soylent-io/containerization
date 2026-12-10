@@ -11,4 +11,4 @@
 ## 2. Left
 
 - [ ] 2.1 Release build overhead: SwiftPM plugins recompile (about 60 s) and package loading takes about 4 min before the build starts
-- [x] 2.2 Run the runc integration tests in CI: the initfs has `runc`; the integration job also fetches the host copy (`bin/runc-x86_64`) that the tests check for
+- [x] 2.2 Run the runc integration tests in CI: the initfs has `runc`; the integration job also fetches the host copy (`bin/runc-x86_64`) that the tests check for. Integration 218/219 passed, 1 skipped (nested virtualization); the first attempt timed out once in "pod NBD volume persistence" (process exit within 3 s), which passed on rerun [v: containerization run 48632702236 attempts 1, 2]
