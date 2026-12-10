@@ -1,0 +1,2 @@
+# acola: directories that stay on the build host (see README.x86_64.md).
+output_dirs = [".build", "vminitd/.build"]

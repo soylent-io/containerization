@@ -43,25 +43,55 @@ all: kernel-build-image
 all: kernel-build
 all: kernel-install
 
+# LINUX_RUNNER picks where the build runs (see README.x86_64.md at the repo root):
+#   docker    (default) the build image under Docker
+#   acola     a remote Linux host through acola (ACOLA_HOST); the source is
+#             downloaded there, and the build tree stays there
+#   container the build image under apple/container
+LINUX_RUNNER ?= docker
+ACOLA_HOST ?=
+ACOLA_KBUILD_ROOT ?= \$$HOME/.cache/containerization-kbuild
+
 .PHONY: kernel-build-image
 kernel-build-image:
-	container build $(MAKEFILE_DIR)/image -f $(MAKEFILE_DIR)/image/Dockerfile -t ${KIMAGE}
+ifneq ($(LINUX_RUNNER),acola)
+	$(if $(filter container,$(LINUX_RUNNER)),container,docker) build $(MAKEFILE_DIR)/image -f $(MAKEFILE_DIR)/image/Dockerfile -t ${KIMAGE}
+endif
 
 .PHONY: kernel-build
 kernel-build:
+ifeq ($(LINUX_RUNNER),acola)
+	@if [ -z "$(ACOLA_HOST)" ]; then echo "Error: set ACOLA_HOST to the acola build host"; exit 1; fi
+	cd $(MAKEFILE_DIR) && acola $(ACOLA_HOST) -- bash -c "set -e; \
+		src=$(ACOLA_KBUILD_ROOT)/$(notdir $(KSOURCE)); mkdir -p $(ACOLA_KBUILD_ROOT); \
+		[ -f \$$src ] || { curl -fSsL -o \$$src.tmp $(KSOURCE) && mv \$$src.tmp \$$src; }; \
+		KERNEL_DIR=\$$PWD KBUILD_DIR=$(ACOLA_KBUILD_ROOT)/tree KERNEL_SOURCE=\$$src \
+		LOCALVERSION=-cz-$(GIT_VERSION) TARGET_ARCH=$(EFFECTIVE_ARCH) ./build.sh"
+else
 ifeq (,$(wildcard $(MAKEFILE_DIR)/source.tar.xz))
-	curl -SsL -o $(MAKEFILE_DIR)/source.tar.xz ${KSOURCE}
+	curl -fSsL -o $(MAKEFILE_DIR)/source.tar.xz.tmp ${KSOURCE} && mv $(MAKEFILE_DIR)/source.tar.xz.tmp $(MAKEFILE_DIR)/source.tar.xz
 endif
+ifeq ($(LINUX_RUNNER),docker)
+	docker run --rm \
+		-v $(MAKEFILE_DIR):/kernel \
+		--env LOCALVERSION=-cz-${GIT_VERSION} \
+		--env TARGET_ARCH=$(EFFECTIVE_ARCH) \
+		-w /kernel \
+		${KIMAGE} \
+		/bin/bash -c "./build.sh"
+else
 	container run \
 		--cpus 8 \
 		--rm \
 		--memory 16g \
 		-v $(MAKEFILE_DIR):/kernel \
 		--env LOCALVERSION=-cz-${GIT_VERSION} \
-		$(if $(TARGET_ARCH),--env TARGET_ARCH=$(TARGET_ARCH),) \
+		--env TARGET_ARCH=$(EFFECTIVE_ARCH) \
 		--cwd /kernel \
 		${KIMAGE} \
 		/bin/bash -c "./build.sh"
+endif
+endif
 
 .PHONY: kernel-install
 kernel-install:

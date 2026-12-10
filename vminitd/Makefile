@@ -40,7 +40,10 @@ SWIFT_SDK_FLAGS := --swift-sdk $(MUSL_ARCH)-swift-linux-musl
 SWIFT_SDK_FLAGS += -Xswiftc -Xclang-linker -Xswiftc -Wno-unused-command-line-argument
 endif
 
-SWIFT_CONFIGURATION := $(SWIFT_SDK_FLAGS) $(SWIFT_WARNING_CONFIG) -Xlinker -s --disable-automatic-resolution
+# SWIFT_SDKS_PATH: install and find Swift SDKs there instead of SwiftPM's default.
+SWIFT_SDKS_PATH ?=
+SWIFT_SDKS_PATH_FLAG := $(if $(SWIFT_SDKS_PATH),--swift-sdks-path $(SWIFT_SDKS_PATH))
+SWIFT_CONFIGURATION := $(SWIFT_SDKS_PATH_FLAG) $(SWIFT_SDK_FLAGS) $(SWIFT_WARNING_CONFIG) -Xlinker -s --disable-automatic-resolution
 
 SCRATCH_ROOT ?=
 SCRATCH_PATH ?= $(if $(SCRATCH_ROOT),$(SCRATCH_ROOT)/build-vminitd-$(LIBC))
@@ -94,7 +97,7 @@ all:
 # does not need this target.
 linux-sdk:
 	@echo Installing Static Linux SDK...
-	@$(SWIFT) sdk install $(SWIFT_SDK_URL) --checksum $(SWIFT_SDK_CHECKSUM)
+	@$(SWIFT) sdk install $(SWIFT_SDK_URL) --checksum $(SWIFT_SDK_CHECKSUM) $(SWIFT_SDKS_PATH_FLAG)
 
 .PHONY: clean
 clean:
