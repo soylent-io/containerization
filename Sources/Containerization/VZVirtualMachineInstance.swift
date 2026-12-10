@@ -373,20 +373,44 @@ extension VZVirtualMachineInstance {
                 try await VZVirtualMachineInstance.Configuration.installRosetta()
             }
             #else
-            fatalError("rosetta is only supported on arm64")
+            throw ContainerizationError.rosettaUnsupported
             #endif
         }
     }
 }
 
 extension VZVirtualMachineInstance.Configuration {
+    /// Whether nested virtualization works on this host. On Intel Macs
+    /// Virtualization.framework reports support and starts the VM, but the guest
+    /// gets no VMX, so it is treated as unsupported there.
+    static var isNestedVirtualizationSupported: Bool {
+        #if arch(x86_64)
+        false
+        #else
+        VZGenericPlatformConfiguration.isNestedVirtualizationSupported
+        #endif
+    }
+
+    /// Virtualization.framework on x86_64 boots a bzImage; it refuses an ELF
+    /// `vmlinux` with a generic "failed to start" error, so reject it up front.
+    static func checkBootableOnX86(kernel path: URL) throws {
+        guard let handle = try? FileHandle(forReadingFrom: path) else {
+            return
+        }
+        defer { try? handle.close() }
+        let magic = (try? handle.read(upToCount: 4)) ?? Data()
+        if magic == Data([0x7F, 0x45, 0x4C, 0x46]) {
+            throw ContainerizationError(
+                .invalidArgument,
+                message: "kernel \(path.path) is an ELF image; x86_64 hosts need a bzImage (e.g. vmlinuz-x86_64)"
+            )
+        }
+    }
+
     public static func installRosetta() async throws {
+        #if arch(arm64)
         do {
-            #if arch(arm64)
             try await VZLinuxRosettaDirectoryShare.installRosetta()
-            #else
-            fatalError("rosetta is only supported on arm64")
-            #endif
         } catch {
             throw ContainerizationError(
                 .internalError,
@@ -394,6 +418,9 @@ extension VZVirtualMachineInstance.Configuration {
                 cause: error
             )
         }
+        #else
+        throw ContainerizationError.rosettaUnsupported
+        #endif
     }
 
     private func serialPort(destination: BootLog) throws -> [VZVirtioConsoleDeviceSerialPortConfiguration] {
@@ -457,13 +484,17 @@ extension VZVirtualMachineInstance.Configuration {
                 )
             }
             #else
-            fatalError("rosetta is only supported on arm64")
+            throw ContainerizationError.rosettaUnsupported
             #endif
         }
 
         guard let kernel = self.kernel else {
             throw ContainerizationError(.invalidArgument, message: "kernel cannot be nil")
         }
+
+        #if arch(x86_64)
+        try Self.checkBootableOnX86(kernel: kernel.path)
+        #endif
 
         guard let initialFilesystem = self.initialFilesystem else {
             throw ContainerizationError(.invalidArgument, message: "rootfs cannot be nil")
@@ -517,7 +548,7 @@ extension VZVirtualMachineInstance.Configuration {
         let platform = VZGenericPlatformConfiguration()
         // We shouldn't silently succeed if the user asked for virt and their hardware does
         // not support it.
-        if !VZGenericPlatformConfiguration.isNestedVirtualizationSupported && self.nestedVirtualization {
+        if !Self.isNestedVirtualizationSupported && self.nestedVirtualization {
             throw ContainerizationError(
                 .unsupported,
                 message: "nested virtualization is not supported on the platform"
@@ -581,6 +612,12 @@ extension NATInterface: VZInterface {
         }
         config.attachment = VZNATNetworkDeviceAttachment()
         return config
+    }
+}
+
+extension ContainerizationError {
+    fileprivate static var rosettaUnsupported: ContainerizationError {
+        ContainerizationError(.unsupported, message: "rosetta is only supported on arm64 hosts")
     }
 }
 
