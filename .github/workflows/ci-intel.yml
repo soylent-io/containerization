@@ -198,5 +198,14 @@ jobs:
           make init-image
           make fetch-default-kernel
 
+      # A cancelled run leaves its cctl and test processes behind on this runner, holding vmnet
+      # networks; clear them before and after the tests.
+      - name: Kill leftover test processes
+        run: pkill -U "$(id -u)" -f '(^|/)bin/(cctl|containerization-integration)( |$)' || true
+
       - name: Integration tests
         run: make integration
+
+      - name: Kill test processes
+        if: always()
+        run: pkill -U "$(id -u)" -f '(^|/)bin/(cctl|containerization-integration)( |$)' || true

@@ -41,7 +41,7 @@ Marks: **[v]** checked, with how; **[i]** inferred; **[?]** to check.
 | B3 | CLI host-arch defaults: kernel install/default, kernel URL, `defaultRosetta`, machine platform, test fixtures | container | B1, B2 | [`cli-host-defaults`](../../changes/archive/2026-12-09-cli-host-defaults/) (archived) |
 | B4 | Builder on Intel: amd64 builder image, no Rosetta | container, container-builder-shim | B3, Q2 | [`builder-amd64`](../../changes/archive/2026-12-09-builder-amd64/) (archived) |
 | B5 | Packaging: universal (or x86_64) binaries and installer with the amd64 kernel | container | B3 | [`intel-packaging`](../../changes/archive/2026-12-10-intel-packaging/) (archived) |
-| B6 | CI: x86_64 macOS build job; VM tests on Intel hardware where a runner exists; incremental cached builds (F-release-rebuild) | both | B1, Q4 | — |
+| B6 | CI: x86_64 macOS build job; VM tests on Intel hardware where a runner exists; incremental cached builds (F-release-rebuild) | both | B1, Q4 | [`intel-ci`](../../changes/archive/2026-12-10-intel-ci/) (archived) |
 | B7 | Docs: requirements, Intel limits (no Rosetta, no nested virt, amd64 images only) | both | B3 | [`intel-docs`](../../changes/archive/2026-12-10-intel-docs/) (archived) |
 | B8 | macOS 15 on Intel: rerun B0/B1's checks, the integration suite and B3's `container run` on an Intel Mac with macOS 15; record what differs | both | B3, Q8 | — |
 
