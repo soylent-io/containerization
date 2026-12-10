@@ -176,3 +176,37 @@ jobs:
             rootfs-aarch64/init.rootfs.tar.gz rootfs-x86_64/init.rootfs.tar.gz
           cctl/cctl images push "$ref"
           cctl/cctl images get "$ref"
+
+  kernel:
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    uses: ./.github/workflows/kernel-build.yml
+    with:
+      version: ${{ inputs.version || github.ref_name }}
+
+  # The kernels go to a GitHub release of the tag; container's default
+  # kernel URLs point there.
+  release:
+    name: Publish kernels
+    if: github.ref_type == 'tag'
+    needs: kernel
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download kernels
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7
+        with:
+          pattern: kernel-*
+          path: kernels
+          merge-multiple: true
+
+      - name: Create release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2
+        with:
+          token: ${{ github.token }}
+          name: ${{ github.ref_name }}
+          prerelease: true
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: kernels/*
