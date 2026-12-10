@@ -197,6 +197,8 @@ jobs:
           cp .local/artifacts/initfs-x86_64/init.rootfs.tar.gz bin/
           make init-image
           make fetch-default-kernel
+          # The runc tests look for the host copy of the runc that the initfs holds.
+          make fetch-runc
 
       # A cancelled run leaves its cctl and test processes behind on this runner, holding vmnet
       # networks; clear them before and after the tests.

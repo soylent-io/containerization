@@ -11,4 +11,4 @@
 ## 2. Left
 
 - [ ] 2.1 Release build overhead: SwiftPM plugins recompile (about 60 s) and package loading takes about 4 min before the build starts
-- [ ] 2.2 Run the runc integration tests in CI: build the initfs with `runc` (`make fetch-runc`)
+- [x] 2.2 Run the runc integration tests in CI: the initfs has `runc`; the integration job also fetches the host copy (`bin/runc-x86_64`) that the tests check for
