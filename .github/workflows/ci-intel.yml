@@ -1,0 +1,202 @@
+name: CI (Intel)
+
+# Builds and unit-tests Containerization for x86_64 Macs on GitHub's
+# macos-15-intel, builds the x86_64 guest on GitHub-hosted Linux, and runs the
+# integration suite on the self-hosted Intel Mac, which only runs VMs: it
+# builds nothing and never runs code from pull requests. VMs never run on
+# GitHub-hosted runners (F-hosted-vz).
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer push replaces an older run.
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - intel-host
+  pull_request:
+    branches:
+      - intel-host
+  workflow_dispatch:
+
+jobs:
+  swift-version:
+    name: Determine Swift version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout .swift-version
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8  # v6
+        with:
+          sparse-checkout: .swift-version
+          sparse-checkout-cone-mode: false
+
+      - name: Read Swift version
+        id: version
+        run: echo "version=$(cat .swift-version)" >> "$GITHUB_OUTPUT"
+
+  guest:
+    name: Build initfs (x86_64)
+    needs: swift-version
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    container: swift:${{ needs.swift-version.outputs.version }}-noble
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8  # v6
+        with:
+          fetch-depth: 0
+
+      - name: Install system dependencies
+        run: apt-get update && apt-get install -y git-restore-mtime curl make zstd e2fsprogs libarchive-dev libbz2-dev liblzma-dev libssl-dev
+
+      - name: Restore file mtimes
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE" && git restore-mtime
+
+      # Same keys as vminit-publish.yml, so both workflows share these caches.
+      - name: Cache Static Linux SDK
+        id: sdk
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .swift-sdks
+          key: swift-sdk-${{ hashFiles('.swift-version', 'vminitd/Makefile') }}
+
+      - name: Install Static Linux SDK
+        if: steps.sdk.outputs.cache-hit != 'true'
+        run: make -C vminitd linux-sdk SWIFT_SDKS_PATH=$GITHUB_WORKSPACE/.swift-sdks
+
+      - name: Cache vminitd build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: vminitd/.build
+          key: vminitd-x86_64-${{ hashFiles('.swift-version', 'vminitd/Makefile', 'Package.resolved', 'vminitd/Package.resolved') }}-${{ hashFiles('Package.swift', 'Sources/**', 'vminitd/Package.swift', 'vminitd/Sources/**') }}
+          restore-keys: vminitd-x86_64-${{ hashFiles('.swift-version', 'vminitd/Makefile', 'Package.resolved', 'vminitd/Package.resolved') }}-
+
+      - name: Build vminitd (static musl)
+        run: make -C vminitd MUSL_ARCH=x86_64 BUILD_CONFIGURATION=release SWIFT_SDKS_PATH=$GITHUB_WORKSPACE/.swift-sdks
+
+      # runc lets the integration suite run its runc tests.
+      - name: Build initfs
+        run: |
+          make fetch-runc
+          ./scripts/build-initfs.sh --vminitd vminitd/bin/vminitd --vmexec vminitd/bin/vmexec \
+            --runc bin/runc-x86_64 --ext4 bin/initfs.ext4 --tar bin/init.rootfs.tar.gz
+
+      - name: Upload initfs
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6
+        with:
+          name: initfs-x86_64
+          path: bin/init.rootfs.tar.gz
+          if-no-files-found: error
+
+  macos:
+    name: Build and unit-test (macOS x86_64)
+    needs: swift-version
+    timeout-minutes: 90
+    runs-on: macos-15-intel
+    env:
+      SWIFT_VERSION: ${{ needs.swift-version.outputs.version }}
+      XCODE: /Applications/Xcode_26.3.app
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8  # v6
+        with:
+          fetch-depth: 0
+
+      # Unchanged sources keep their last-commit mtime, so the cached build
+      # sees them as up to date (a checkout stamps every file with "now").
+      - name: Restore file mtimes
+        run: |
+          git log --pretty=format:%ct --name-only | python3 -c '
+          import os, sys
+          seen, t = set(), None
+          for line in sys.stdin:
+              line = line.rstrip("\n")
+              if line.isdigit(): t = int(line)
+              elif line and line not in seen:
+                  seen.add(line)
+                  if os.path.isfile(line): os.utime(line, (t, t))
+          '
+
+      # The image's Xcode has an older Swift; the swift.org toolchain uses
+      # Xcode's macOS SDK. The pool mixes image versions, whose SDKs differ: a
+      # build cached on one image recompiles everything on another.
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$XCODE"
+          echo "IMAGE_VERSION=$ImageVersion" >> "$GITHUB_ENV"
+
+      - name: Cache Swift toolchain
+        id: toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/Library/Developer/Toolchains/swift-${{ env.SWIFT_VERSION }}-RELEASE.xctoolchain
+          key: swift-toolchain-macos-${{ env.SWIFT_VERSION }}
+
+      - name: Install Swift toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        run: |
+          pkg="swift-$SWIFT_VERSION-RELEASE-osx.pkg"
+          curl -fsSLO "https://download.swift.org/swift-$SWIFT_VERSION-release/xcode/swift-$SWIFT_VERSION-RELEASE/$pkg"
+          pkgutil --check-signature "$pkg" | grep -q "Developer ID Installer: Swift Open Source"
+          installer -pkg "$pkg" -target CurrentUserHomeDirectory
+          rm "$pkg"
+
+      - name: Set Swift path
+        run: echo "SWIFT=$HOME/Library/Developer/Toolchains/swift-$SWIFT_VERSION-RELEASE.xctoolchain/usr/bin/swift" >> "$GITHUB_ENV"
+
+      - name: Cache build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .build
+          key: macos-x86_64-debug-${{ env.IMAGE_VERSION }}-${{ env.SWIFT_VERSION }}-${{ hashFiles('Package.resolved') }}-${{ hashFiles('Package.swift', 'Sources/**', 'Tests/**') }}
+          restore-keys: macos-x86_64-debug-${{ env.IMAGE_VERSION }}-${{ env.SWIFT_VERSION }}-${{ hashFiles('Package.resolved') }}-
+
+      - name: Build
+        run: make containerization SWIFT="$SWIFT"
+
+      - name: Unit tests
+        run: make test SWIFT="$SWIFT" COVERAGE=
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6
+        with:
+          name: macos-bin
+          path: |
+            bin/cctl
+            bin/containerization-integration
+          if-no-files-found: error
+
+  integration:
+    name: Integration tests (Intel Mac)
+    if: github.event_name != 'pull_request'
+    needs: [guest, macos]
+    timeout-minutes: 60
+    runs-on: [self-hosted, macos-intel]
+    steps:
+      # The runner keeps its workspace, so .local keeps the kata download.
+      - name: Checkout repository
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8  # v6
+        with:
+          clean: false
+
+      - name: Download binaries and initfs
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7
+        with:
+          path: .local/artifacts
+
+      - name: Stage binaries, init image and kernel
+        run: |
+          mkdir -p bin
+          install -m 755 .local/artifacts/macos-bin/cctl .local/artifacts/macos-bin/containerization-integration bin/
+          cp .local/artifacts/initfs-x86_64/init.rootfs.tar.gz bin/
+          make init-image
+          make fetch-default-kernel
+
+      - name: Integration tests
+        run: make integration
