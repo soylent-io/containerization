@@ -3,8 +3,7 @@ name: Publish vminit
 # Builds the init image for linux/arm64 and linux/amd64 and pushes it as one
 # multi-arch tag, ghcr.io/<owner>/containerization/vminit:<version>.
 # Runs on GitHub-hosted Linux only: building and pushing the image boots no VM.
-# A push to intel-host (the default branch) builds without publishing, which
-# also fills the SwiftPM caches that tag runs can restore.
+# Runs on tags and by hand only.
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -16,8 +15,6 @@ permissions:
 
 on:
   push:
-    branches:
-      - intel-host
     tags:
       - "[0-9]+.[0-9]+.[0-9]+*"
   workflow_dispatch:
