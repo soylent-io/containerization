@@ -241,3 +241,15 @@ Marks as in `README.md`.
   repository") while every setting says enabled; soylent-io/container is unaffected [v: API].
   Inferred: automated abuse detection flagged VMs on hosted runners. VMs run only on the
   self-hosted Intel Mac; the hosted job and the probe workflow are removed.
+
+## Block B8 (2026-12-11, MacBookPro15,2, macOS 15.8.3)
+
+- **F-macos15-span** — CI's `cctl` and `containerization-integration` abort at launch on
+  macOS 15: `Library not loaded: @rpath/libswiftCompatibilitySpan.dylib`. Swift 6.2+ links
+  this back-deployment library; macOS 26 has it, macOS 15 does not [v: dyld error, `otool -L`].
+  Copied next to the binaries, they run [v: `cctl --help`, B0]. The signed `container`
+  package runs without it [v: B3 checks].
+- **F-macos15-checks** — B0, B1, the integration suite and B3's `container` checks pass on
+  macOS 15; upstream's macOS 15 limits hold: no `container network`, and containers on the
+  default network can't reach each other [v: B8 log 2026-12-11, `macos15-check` tasks].
+  `cctl run` needs a tty (`the provided fd is not a pty` without one), as on macOS 26.
