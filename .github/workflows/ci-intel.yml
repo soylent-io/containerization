@@ -160,6 +160,10 @@ jobs:
       - name: Unit tests
         run: make test SWIFT="$SWIFT" COVERAGE=
 
+      # macOS 15 lacks this Swift 6.2 back-deployment library; the binaries load it from bin/.
+      - name: Copy Swift compatibility library
+        run: cp "$(dirname "$SWIFT")/../lib/swift-6.2/macosx/libswiftCompatibilitySpan.dylib" bin/
+
       - name: Upload binaries
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6
         with:
@@ -167,6 +171,7 @@ jobs:
           path: |
             bin/cctl
             bin/containerization-integration
+            bin/libswiftCompatibilitySpan.dylib
           if-no-files-found: error
 
   integration:
@@ -191,6 +196,7 @@ jobs:
         run: |
           mkdir -p bin
           install -m 755 .local/artifacts/macos-bin/cctl .local/artifacts/macos-bin/containerization-integration bin/
+          cp .local/artifacts/macos-bin/libswiftCompatibilitySpan.dylib bin/
           cp .local/artifacts/initfs-x86_64/init.rootfs.tar.gz bin/
           make init-image
           make fetch-default-kernel
