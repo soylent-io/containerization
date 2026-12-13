@@ -63,7 +63,7 @@ public final class VZVirtualMachineInstance: Sendable {
     }
 
     /// The virtual machine instance configuration.
-    private let config: Configuration
+    let config: Configuration
     public struct Configuration: Sendable {
         /// Amount of cpus to allocated.
         public var cpus: Int
@@ -438,6 +438,25 @@ extension VZVirtualMachineInstance.Configuration {
         return [c]
     }
 
+    /// The directories of the unified virtiofs device, keyed by the hash of their path.
+    static func virtioFSDirectories(_ mountsByID: [String: [Mount]]) throws -> [String: VZSharedDirectory] {
+        var directories: [String: VZSharedDirectory] = [:]
+        for (_, mounts) in mountsByID {
+            for mount in mounts {
+                guard case .virtiofs(_) = mount.runtimeOptions else { continue }
+                guard FileManager.default.fileExists(atPath: mount.source) else {
+                    throw ContainerizationError(.notFound, message: "directory \(mount.source) does not exist")
+                }
+                let name = try hashFilePath(path: mount.source)
+                directories[name] = VZSharedDirectory(
+                    url: URL(fileURLWithPath: mount.source),
+                    readOnly: mount.options.contains("ro")
+                )
+            }
+        }
+        return directories
+    }
+
     func toVZ(allocator: any AddressAllocator<Character>) throws -> VZVirtualMachineConfiguration {
         var config = VZVirtualMachineConfiguration()
 
@@ -525,20 +544,7 @@ extension VZVirtualMachineInstance.Configuration {
 
         // Create the unified virtiofs device with VZMultipleDirectoryShare
         // This device hosts all virtiofs shares and supports runtime updates
-        var directories: [String: VZSharedDirectory] = [:]
-        for (_, mounts) in self.mountsByID {
-            for mount in mounts {
-                guard case .virtiofs(_) = mount.runtimeOptions else { continue }
-                guard FileManager.default.fileExists(atPath: mount.source) else {
-                    throw ContainerizationError(.notFound, message: "directory \(mount.source) does not exist")
-                }
-                let name = try hashFilePath(path: mount.source)
-                directories[name] = VZSharedDirectory(
-                    url: URL(fileURLWithPath: mount.source),
-                    readOnly: mount.options.contains("ro")
-                )
-            }
-        }
+        let directories = try Self.virtioFSDirectories(self.mountsByID)
         let multiShare = VZMultipleDirectoryShare(directories: directories)
         let virtiofsDevice = VZVirtioFileSystemDeviceConfiguration(tag: "virtiofs")
         virtiofsDevice.share = multiShare
