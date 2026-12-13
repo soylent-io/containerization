@@ -2168,7 +2168,6 @@ extension IntegrationSuite {
         }
     }
 
-    #if os(Linux)
     /// Unpack an image's layers into a host directory to use as a virtiofs
     /// (directory-share) rootfs. Assumes a single-layer image (the alpine
     /// image used by the suite) so no OCI whiteout processing is required.
@@ -2205,14 +2204,17 @@ extension IntegrationSuite {
     }
 
     /// Hotplug a container with a virtiofs (directory-share) rootfs into a
-    /// running pod VM, plus an additional virtiofs file-mount. CH-only: VZ has
-    /// no runtime hotplug.
+    /// running pod VM, plus an additional virtiofs file-mount. VZ needs
+    /// VZVirtioFSHotplug.
     func testPodHotplugVirtiofsRootfs() async throws {
         let id = "test-pod-hotplug-virtiofs-rootfs"
         let bs = try await bootstrap(id)
 
         let pod = try LinuxPod(id, vmm: bs.vmm, vm: .default) { config in
             config.bootLog = bs.bootLog
+            #if os(macOS)
+            config.extensions.append(VZVirtioFSHotplug())
+            #endif
         }
 
         // Boot-time seed container (block rootfs) so the target container is
@@ -2263,20 +2265,35 @@ extension IntegrationSuite {
 
     /// Hotplug a container with a block rootfs into a running pod VM. Guards
     /// the existing block hotplug path against the registry-consolidation
-    /// change. CH-only.
+    /// change. VZ needs VZVirtioFSHotplug.
     func testPodHotplugBlockRootfs() async throws {
         let id = "test-pod-hotplug-block-rootfs"
         let bs = try await bootstrap(id)
 
         let pod = try LinuxPod(id, vmm: bs.vmm, vm: .default) { config in
             config.bootLog = bs.bootLog
+            #if os(macOS)
+            config.extensions.append(VZVirtioFSHotplug())
+            #endif
         }
 
+        // The seed's boot-time share must keep working after the hotplug replaces the virtiofs share.
+        let seedContent = "hello from the seed's share"
+        let seedDirectory = FileManager.default.uniqueTemporaryDirectory(create: true)
+        defer { try? FileManager.default.removeItem(at: seedDirectory) }
+        try seedContent.write(to: seedDirectory.appendingPathComponent("seed.txt"), atomically: true, encoding: .utf8)
         try await pod.addContainer("seed", rootfs: try cloneRootfs(bs.rootfs, testID: id, containerID: "seed")) { config in
             config.process.arguments = ["/bin/sleep", "infinity"]
+            config.mounts.append(.share(source: seedDirectory.path, destination: "/seed"))
         }
 
         try await pod.create()
+        do {
+            try await pod.startContainer("seed")
+        } catch {
+            try? await pod.stop()
+            throw error
+        }
 
         let buffer = BufferWriter()
         try await pod.addContainer("hot", rootfs: try cloneRootfs(bs.rootfs, testID: id, containerID: "hot")) { config in
@@ -2287,9 +2304,22 @@ extension IntegrationSuite {
         do {
             try await pod.startContainer("hot")
             let status = try await pod.waitContainer("hot")
-
             try await pod.stopContainer("hot")
+
+            let seedBuffer = BufferWriter()
+            let exec = try await pod.execInContainer("seed", processID: "cat") { config in
+                config.arguments = ["/bin/cat", "/seed/seed.txt"]
+                config.stdout = seedBuffer
+            }
+            try await exec.start()
+            let seedStatus = try await exec.wait()
+            try await exec.delete()
             try await pod.stop()
+
+            let seedOut = String(data: seedBuffer.data, encoding: .utf8)
+            guard seedStatus.exitCode == 0, seedOut == seedContent else {
+                throw IntegrationError.assert(msg: "seed share: status \(seedStatus), got '\(seedOut ?? "nil")'")
+            }
 
             guard status.exitCode == 0 else {
                 throw IntegrationError.assert(msg: "hot container status \(status) != 0")
@@ -2306,14 +2336,17 @@ extension IntegrationSuite {
 
     /// Attach a tmpfs pod volume to a running pod VM after create(), then add
     /// two containers that share it: one writes a file, the other reads it
-    /// back from a different path. CH-only: adding a container after create()
-    /// hotplugs its rootfs, which VZ cannot do.
+    /// back from a different path. Adding a container after create() hotplugs
+    /// its rootfs, which VZ does with VZVirtioFSHotplug.
     func testPodAttachTmpfsVolume() async throws {
         let id = "test-pod-attach-tmpfs-volume"
         let bs = try await bootstrap(id)
 
         let pod = try LinuxPod(id, vmm: bs.vmm, vm: .default) { config in
             config.bootLog = bs.bootLog
+            #if os(macOS)
+            config.extensions.append(VZVirtioFSHotplug())
+            #endif
         }
 
         try await pod.addContainer("seed", rootfs: try cloneRootfs(bs.rootfs, testID: id, containerID: "seed")) { config in
@@ -2371,5 +2404,4 @@ extension IntegrationSuite {
             throw IntegrationError.assert(msg: "reader: expected 'bar', got '\(readerOut)'")
         }
     }
-    #endif
 }

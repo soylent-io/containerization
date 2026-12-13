@@ -477,6 +477,12 @@ struct IntegrationSuite: AsyncParsableCommand {
         let suiteStarted = Date().timeIntervalSinceReferenceDate
         log.info("starting integration suite\n")
 
+        // Hotplug into a running pod VM: cloud-hypervisor, or VZ with VZVirtioFSHotplug.
+        let hotplugTests: [Test] = [
+            Test("pod hotplug block rootfs", testPodHotplugBlockRootfs),
+            Test("pod hotplug virtiofs rootfs", testPodHotplugVirtiofsRootfs),
+            Test("pod attach tmpfs volume", testPodAttachTmpfsVolume),
+        ]
         let crossPlatformTests: [Test] = [
             // Process basics
             Test("process true", testProcessTrue),
@@ -741,16 +747,9 @@ struct IntegrationSuite: AsyncParsableCommand {
                 Test("cctl run entrypoint override keeps image cmd", testCctlRunEntrypointOverrideKeepsImageCmd),
                 Test("cctl run entrypoint override with command", testCctlRunEntrypointOverrideWithCommand),
             ] + macOS26Tests()
-        let tests: [Test] = crossPlatformTests + macOSOnlyTests
+        let tests: [Test] = crossPlatformTests + hotplugTests + macOSOnlyTests
         #else
-        // Hotplug into a running pod VM is CH-only (VZ has no runtime hotplug),
-        // and no pod test elsewhere exercises addContainer-after-create.
-        let linuxOnlyTests: [Test] = [
-            Test("pod hotplug block rootfs", testPodHotplugBlockRootfs),
-            Test("pod hotplug virtiofs rootfs", testPodHotplugVirtiofsRootfs),
-            Test("pod attach tmpfs volume", testPodAttachTmpfsVolume),
-        ]
-        let tests: [Test] = crossPlatformTests + linuxOnlyTests
+        let tests: [Test] = crossPlatformTests + hotplugTests
         #endif
 
         let filteredTests: [Test]

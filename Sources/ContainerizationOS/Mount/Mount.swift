@@ -14,6 +14,8 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 
+import CShim
+
 #if canImport(FoundationEssentials)
 import FoundationEssentials
 #else
@@ -274,8 +276,28 @@ extension Mount {
     /// Mount the mount with the current set of data in the object. Optionally
     /// provide `createWithPerms` to set the permissions for the directory that
     /// it will be mounted at.
+    ///
+    /// The `loop` option mounts `source`, a filesystem image file, through a loop device.
     public func mount(createWithPerms: Int16? = nil) throws {
-        try self.mountToTarget(target: self.target, createWithPerms: createWithPerms)
+        guard options.contains("loop") else {
+            try self.mountToTarget(target: self.target, createWithPerms: createWithPerms)
+            return
+        }
+        let readOnly = options.contains("ro")
+        var number: Int32 = 0
+        let fd = cz_loop_attach(source, readOnly ? 1 : 0, &number)
+        guard fd >= 0 else {
+            throw Error.errno(-fd, "failed to attach \(source) to a loop device")
+        }
+        // The loop device detaches on its own once it is unmounted and this fd is closed.
+        defer { close(fd) }
+        let loop = Mount(
+            type: type,
+            source: "/dev/loop\(number)",
+            target: target,
+            options: options.filter { $0 != "loop" }
+        )
+        try loop.mountToTarget(target: target, createWithPerms: createWithPerms)
     }
 
     private func mountToTarget(target: String, createWithPerms: Int16?, targetResolved: Bool = false) throws {

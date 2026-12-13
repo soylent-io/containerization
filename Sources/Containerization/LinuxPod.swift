@@ -1189,6 +1189,10 @@ extension LinuxPod {
 
             // Handle containers that were hotplugged but never started
             if container.state == .created {
+                // Unmount the rootfs before its device goes away.
+                try? await createdState.vm.withAgent { agent in
+                    try await agent.umount(path: Self.guestRootfsPath(containerID), flags: 0)
+                }
                 // Release the hotplug device and virtiofs shares
                 try? await createdState.vm.releaseHotplug(id: containerID)
                 try? await createdState.vm.releaseVirtioFS(id: containerID)
