@@ -705,7 +705,7 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
 
             #if os(Linux)
             do {
-                try mnt.mount(createWithPerms: 0o755)
+                try await Self.mountWaitingForShare(mnt, log: log)
             } catch {
                 // A hot-plugged virtio device (virtio-blk / virtio-fs) may not
                 // be enumerated by the guest yet when the host issues this
@@ -755,9 +755,28 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
                 metadata: [
                     "error": "\(error)"
                 ])
-            throw RPCError(code: .internalError, message: "mount", cause: error)
+            throw RPCError(code: .internalError, message: "failed to mount \(request.source) on \(request.destination): \(error)", cause: error)
         }
     }
+
+    #if os(Linux)
+    private static func mountWaitingForShare(_ mount: ContainerizationOS.Mount, log: Logger) async throws {
+        let start = ContinuousClock.now
+        var retried = false
+        while true {
+            do {
+                try mount.mount(createWithPerms: 0o755)
+                break
+            } catch let error as ContainerizationOS.Mount.Error where mount.shouldWaitForShare(after: error, since: start) {
+                retried = true
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        if retried {
+            log.info("mount: waited for the share", metadata: ["source": "\(mount.source)", "time": "\(ContinuousClock.now - start)"])
+        }
+    }
+    #endif
 
     public func filesystemOperation(request: Com_Apple_Containerization_Sandbox_V3_FilesystemOperationRequest, context: GRPCCore.ServerContext)
         async throws -> Com_Apple_Containerization_Sandbox_V3_FilesystemOperationResponse

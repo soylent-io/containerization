@@ -17,6 +17,7 @@
 import ContainerizationOS
 import CoreOCI
 import FoundationEssentials
+import VminitdCore
 
 #if canImport(Musl)
 import Musl
@@ -35,8 +36,18 @@ struct ContainerMount {
 
     func mountToRootfs() throws {
         for m in self.mounts {
-            let osMount = m.toOSMount()
-            try osMount.mount(root: self.rootfs)
+            try mountWaitingForShare(m.toOSMount())
+        }
+    }
+
+    private func mountWaitingForShare(_ mount: ContainerizationOS.Mount) throws {
+        let start = ContinuousClock.now
+        while true {
+            do {
+                return try mount.mount(root: self.rootfs)
+            } catch let error as ContainerizationOS.Mount.Error where mount.shouldWaitForShare(after: error, since: start) {
+                usleep(10_000)
+            }
         }
     }
 

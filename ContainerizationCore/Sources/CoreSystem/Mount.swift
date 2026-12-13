@@ -14,6 +14,7 @@
 // limitations under the License.
 //===----------------------------------------------------------------------===//
 
+import CoreShim
 import SystemPackage
 
 #if canImport(Musl)
@@ -128,20 +129,12 @@ extension Mount {
     }
 
     private func secureResolveInRoot(root: String) throws -> Int32 {
+        // Determine if the leaf mount point should be a file or directory.
+        let leafIsFile = try bindSourceIsFile()
+
         let rootFd = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard rootFd >= 0 else {
             throw Error.errno(errno, "failed to open rootfs '\(root)'")
-        }
-
-        // Determine if the leaf mount point should be a file or directory.
-        let opts = parseMountOptions()
-        let isBindMount = (opts.flags & Int32(MS_BIND)) != 0
-        var leafIsFile = false
-        if isBindMount {
-            var sourceStat = stat()
-            if stat(self.source, &sourceStat) == 0 {
-                leafIsFile = (sourceStat.st_mode & S_IFMT) != S_IFDIR
-            }
         }
 
         // Normalize target to a relative path for openat2.
@@ -270,8 +263,28 @@ extension Mount {
     /// Mount the mount with the current set of data in the object. Optionally
     /// provide `createWithPerms` to set the permissions for the directory that
     /// it will be mounted at.
+    ///
+    /// The `loop` option mounts `source`, a filesystem image file, through a loop device.
     public func mount(createWithPerms: Int16? = nil) throws {
-        try self.mountToTarget(target: self.target, createWithPerms: createWithPerms)
+        guard options.contains("loop") else {
+            try self.mountToTarget(target: self.target, createWithPerms: createWithPerms)
+            return
+        }
+        let readOnly = options.contains("ro")
+        var number: Int32 = 0
+        let fd = cz_loop_attach(source, readOnly ? 1 : 0, &number)
+        guard fd >= 0 else {
+            throw Error.errno(-fd, "failed to attach \(source) to a loop device")
+        }
+        // The loop device detaches on its own once it is unmounted and this fd is closed.
+        defer { close(fd) }
+        let loop = Mount(
+            type: type,
+            source: "/dev/loop\(number)",
+            target: target,
+            options: options.filter { $0 != "loop" }
+        )
+        try loop.mountToTarget(target: target, createWithPerms: createWithPerms)
     }
 
     private func mountToTarget(target: String, createWithPerms: Int16?, targetResolved: Bool = false) throws {
@@ -298,23 +311,12 @@ extension Mount {
             }
 
             // For bind mounts, check if the source is a file and create the target accordingly.
-            let isBindMount = (originalFlags & Int32(MS_BIND)) != 0
-            if isBindMount {
-                var sourceIsNonDir = false
-                var sourceStat = stat()
-                if stat(self.source, &sourceStat) == 0 {
-                    sourceIsNonDir = (sourceStat.st_mode & S_IFMT) != S_IFDIR
-                }
-
-                if sourceIsNonDir {
-                    // Create parent directories and touch the target file
-                    try mkdirAll(targetParent, 0o755)
-                    let fd = open(target, O_WRONLY | O_CREAT, 0o644)
-                    if fd >= 0 {
-                        close(fd)
-                    }
-                } else {
-                    try mkdirAll(target, 0o755)
+            if try bindSourceIsFile() {
+                // Create parent directories and touch the target file
+                try mkdirAll(targetParent, 0o755)
+                let fd = open(target, O_WRONLY | O_CREAT, 0o644)
+                if fd >= 0 {
+                    close(fd)
                 }
             } else {
                 try mkdirAll(target, 0o755)
@@ -344,6 +346,20 @@ extension Mount {
                 throw Error.errno(errno, "failed bind mount")
             }
         }
+    }
+
+    /// Whether this is a bind mount of something other than a directory. Throws if the source can't be looked up: the
+    /// mount would fail too, after making a mount point that may be of the wrong kind.
+    private func bindSourceIsFile() throws -> Bool {
+        let flags = parseMountOptions().flags
+        guard flags & Int32(MS_BIND) != 0 else { return false }
+        var sourceStat = stat()
+        guard stat(self.source, &sourceStat) == 0 else {
+            // A remount doesn't use the source.
+            if flags & Int32(MS_REMOUNT) != 0 { return false }
+            throw Error.errno(errno, "failed to look up bind mount source '\(self.source)'")
+        }
+        return (sourceStat.st_mode & S_IFMT) != S_IFDIR
     }
 
     private func mkdirAll(_ name: String, _ perm: Int16) throws {
