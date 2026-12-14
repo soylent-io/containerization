@@ -123,15 +123,16 @@ extension VZVirtualMachine {
 
 extension VZVirtualMachine {
     func waitForAgent(queue: DispatchQueue) async throws -> FileHandle {
-        let agentConnectionRetryCount: Int = 500
+        // A deadline, not a retry count: connect attempts slow down when many VMs boot at once.
+        let agentConnectionTimeout: Duration = .seconds(60)
         let agentConnectionSleepDuration: Duration = .milliseconds(20)
 
-        for _ in 0...agentConnectionRetryCount {
+        let deadline = ContinuousClock.now.advanced(by: agentConnectionTimeout)
+        while ContinuousClock.now < deadline {
             do {
                 return try await self.connect(queue: queue, port: Vminitd.port).dupHandle()
             } catch {
                 try await Task.sleep(for: agentConnectionSleepDuration)
-                continue
             }
         }
         throw ContainerizationError(.timeout, message: "failed to get a connection to agent socket")
