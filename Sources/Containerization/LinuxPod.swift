@@ -227,6 +227,7 @@ public final class LinuxPod: Sendable {
     // Ports we request the guest to allocate for unix socket relays from
     // the host.
     private let guestVsockPorts: Atomic<UInt32>
+    private let copyQueue = DispatchQueue(label: "com.apple.containerization.pod.copy")
 
     private struct State: Sendable {
         var phase: Phase
@@ -1605,6 +1606,58 @@ extension LinuxPod {
                 throw ContainerizationError(.unsupported, message: "filesystemOperation requires Vminitd agent")
             }
             try await vminitd.filesystemOperation(operation: operation, path: Self.guestVolumePath(volumeName))
+        }
+    }
+
+    /// Pause the pod's virtual machine, and with it every container in the pod.
+    public func pause() async throws {
+        try await self.withVirtualMachineInstance { try await $0.pause() }
+    }
+
+    /// Resume the pod's virtual machine.
+    public func resume() async throws {
+        try await self.withVirtualMachineInstance { try await $0.resume() }
+    }
+
+    /// Copy a file or directory from the host into a started container.
+    public func copyIn(
+        _ containerID: String,
+        from source: URL,
+        to destination: URL,
+        mode: UInt32 = 0o644,
+        createParents: Bool = true,
+        chunkSize: Int = LinuxContainer.defaultCopyChunkSize
+    ) async throws {
+        let vm = try await self.startedContainerVM(containerID, "copyIn")
+        try await GuestCopy.copyIn(
+            vm: vm, root: Self.guestRootfsPath(containerID), ports: self.hostVsockPorts, queue: self.copyQueue,
+            from: source, to: destination, mode: mode, createParents: createParents, chunkSize: chunkSize)
+    }
+
+    /// Copy a file or directory from a started container to the host.
+    public func copyOut(
+        _ containerID: String,
+        from source: URL,
+        to destination: URL,
+        createParents: Bool = true,
+        chunkSize: Int = LinuxContainer.defaultCopyChunkSize
+    ) async throws {
+        let vm = try await self.startedContainerVM(containerID, "copyOut")
+        try await GuestCopy.copyOut(
+            vm: vm, root: Self.guestRootfsPath(containerID), ports: self.hostVsockPorts, queue: self.copyQueue,
+            from: source, to: destination, createParents: createParents, chunkSize: chunkSize)
+    }
+
+    private func startedContainerVM(_ containerID: String, _ operation: String) async throws -> any VirtualMachineInstance {
+        try await self.state.withLock { state in
+            let createdState = try state.phase.createdState(operation)
+            guard let container = state.containers[containerID] else {
+                throw ContainerizationError(.notFound, message: "container \(containerID) not found in pod")
+            }
+            guard container.state == .started else {
+                throw ContainerizationError(.invalidState, message: "container \(containerID) must be started to \(operation)")
+            }
+            return createdState.vm
         }
     }
 
