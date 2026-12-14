@@ -90,7 +90,7 @@ jobs:
 
       # A partial cache hit keeps prebuilt clang modules that lack new CShim headers.
       - name: Drop the clang module cache
-        run: rm -rf vminitd/.build/out/ModuleCache.noindex
+        run: if [ -d vminitd/.build ]; then find vminitd/.build -type d -name 'ModuleCache*' -prune -exec rm -rf {} +; fi
 
       - name: Build vminitd (static musl)
         run: make -C vminitd MUSL_ARCH=${{ matrix.arch }} BUILD_CONFIGURATION=release SWIFT_SDKS_PATH=$GITHUB_WORKSPACE/.swift-sdks
@@ -131,6 +131,10 @@ jobs:
           path: .build
           key: cctl-${{ hashFiles('.swift-version', 'Package.resolved') }}-${{ hashFiles('Package.swift', 'Sources/**') }}
           restore-keys: cctl-${{ hashFiles('.swift-version', 'Package.resolved') }}-
+
+      # A partial cache hit keeps prebuilt clang modules that lack new CShim headers.
+      - name: Drop the clang module cache
+        run: if [ -d .build ]; then find .build -type d -name 'ModuleCache*' -prune -exec rm -rf {} +; fi
 
       - name: Build cctl
         run: |
