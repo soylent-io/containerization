@@ -74,6 +74,10 @@ jobs:
           key: vminitd-x86_64-${{ hashFiles('.swift-version', 'vminitd/Makefile', 'Package.resolved', 'vminitd/Package.resolved') }}-${{ hashFiles('Package.swift', 'Sources/**', 'vminitd/Package.swift', 'vminitd/Sources/**') }}
           restore-keys: vminitd-x86_64-${{ hashFiles('.swift-version', 'vminitd/Makefile', 'Package.resolved', 'vminitd/Package.resolved') }}-
 
+      # A partial cache hit keeps prebuilt clang modules that lack new CShim headers.
+      - name: Drop the clang module cache
+        run: rm -rf vminitd/.build/out/ModuleCache.noindex
+
       - name: Build vminitd (static musl)
         run: make -C vminitd MUSL_ARCH=x86_64 BUILD_CONFIGURATION=release SWIFT_SDKS_PATH=$GITHUB_WORKSPACE/.swift-sdks
 
