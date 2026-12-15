@@ -374,9 +374,13 @@ public final class LinuxPod: Sendable {
             ),
             linux: .init(
                 resources: .init(),
-                cgroupsPath: "/container/pod/\(podID)/\(containerID)"
+                cgroupsPath: Self.cgroupsPath(containerID, podID: podID)
             )
         )
+    }
+
+    private static func cgroupsPath(_ containerID: String, podID: String) -> String {
+        "/container/pod/\(podID)/\(containerID)"
     }
 
     /// What a generated runtime spec is for. The guest keeps only
@@ -1617,6 +1621,15 @@ extension LinuxPod {
     /// Resume the pod's virtual machine.
     public func resume() async throws {
         try await self.withVirtualMachineInstance { try await $0.resume() }
+    }
+
+    /// Set a started container's memory limit (its cgroup's `memory.max`).
+    public func setContainerMemoryLimit(_ containerID: String, bytes: UInt64) async throws {
+        let vm = try await self.startedContainerVM(containerID, "setContainerMemoryLimit")
+        let path = "/sys/fs/cgroup\(Self.cgroupsPath(containerID, podID: self.id))/memory.max"
+        try await vm.withAgent { agent in
+            try await agent.writeFile(path: path, data: Data("\(bytes)".utf8), flags: .init(), mode: 0)
+        }
     }
 
     /// Copy a file or directory from the host into a started container.
