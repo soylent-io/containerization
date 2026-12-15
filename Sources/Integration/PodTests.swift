@@ -206,6 +206,8 @@ extension IntegrationSuite {
 
     func testPodCopyAndPause() async throws {
         let id = "test-pod-copy-and-pause"
+    func testPodContainerMemoryLimit() async throws {
+        let id = "test-pod-container-memory-limit"
 
         let bs = try await bootstrap(id)
         let pod = try LinuxPod(id, vmm: bs.vmm, vm: .default) { config in
@@ -213,6 +215,7 @@ extension IntegrationSuite {
         }
         try await pod.addContainer("container1", rootfs: bs.rootfs) { config in
             config.process.arguments = ["/bin/sleep", "100"]
+            config.memoryInBytes = 768.mib()
         }
         try await pod.create()
         try await pod.startContainer("container1")
@@ -239,6 +242,17 @@ extension IntegrationSuite {
         let hostOut = dir.appending(path: "out.txt")
         try await pod.copyOut("container1", from: URL(filePath: "/tmp/copied.txt"), to: hostOut)
 
+        try await pod.setContainerMemoryLimit("container1", bytes: 256.mib())
+
+        let buffer = BufferWriter()
+        let exec = try await pod.execInContainer("container1", processID: "cat") { config in
+            config.arguments = ["/bin/cat", "/sys/fs/cgroup/memory.max"]
+            config.stdout = buffer
+        }
+        try await exec.start()
+        _ = try await exec.wait()
+        try await exec.delete()
+
         try await pod.killContainer("container1", signal: .kill)
         try await pod.waitContainer("container1")
         try await pod.stop()
@@ -249,6 +263,9 @@ extension IntegrationSuite {
         let out = try String(contentsOf: hostOut, encoding: .utf8)
         guard out == "pod copy" else {
             throw IntegrationError.assert(msg: "copyOut returned '\(out)'")
+        let limit = String(decoding: buffer.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard limit == "\(256.mib())" else {
+            throw IntegrationError.assert(msg: "memory.max \(limit) after setContainerMemoryLimit")
         }
     }
 
