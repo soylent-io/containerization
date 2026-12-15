@@ -373,9 +373,13 @@ public final class LinuxPod: Sendable {
             ),
             linux: .init(
                 resources: .init(),
-                cgroupsPath: "/container/pod/\(podID)/\(containerID)"
+                cgroupsPath: Self.cgroupsPath(containerID, podID: podID)
             )
         )
+    }
+
+    private static func cgroupsPath(_ containerID: String, podID: String) -> String {
+        "/container/pod/\(podID)/\(containerID)"
     }
 
     /// What a generated runtime spec is for. The guest keeps only
@@ -1402,6 +1406,26 @@ extension LinuxPod {
                 )
             }
             try await process.kill(signal)
+        }
+    }
+
+    /// Set a started container's memory limit (its cgroup's `memory.max`;
+    /// the kernel rounds it down to a page multiple, other cgroup memory
+    /// settings stay). Lowering it below the container's usage makes the
+    /// kernel reclaim memory and may OOM-kill the container's processes.
+    public func setContainerMemoryLimit(_ containerID: String, bytes: UInt64) async throws {
+        try await self.state.withLock { state in
+            let createdState = try state.phase.createdState("setContainerMemoryLimit")
+            guard state.containers[containerID]?.state == .started else {
+                throw ContainerizationError(
+                    .notFound,
+                    message: "container \(containerID) not found or not started"
+                )
+            }
+            let path = "/sys/fs/cgroup\(Self.cgroupsPath(containerID, podID: self.id))/memory.max"
+            try await createdState.vm.withAgent { agent in
+                try await agent.writeFile(path: path, data: Data("\(bytes)".utf8), flags: .init(), mode: 0)
+            }
         }
     }
 
