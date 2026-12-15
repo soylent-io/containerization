@@ -252,6 +252,41 @@ extension IntegrationSuite {
         }
     }
 
+    func testPodContainerMemoryLimit() async throws {
+        let id = "test-pod-container-memory-limit"
+
+        let bs = try await bootstrap(id)
+        let pod = try LinuxPod(id, vmm: bs.vmm, vm: .default) { config in
+            config.bootLog = bs.bootLog
+        }
+        try await pod.addContainer("container1", rootfs: bs.rootfs) { config in
+            config.process.arguments = ["/bin/sleep", "100"]
+            config.memoryInBytes = 768.mib()
+        }
+        try await pod.create()
+        try await pod.startContainer("container1")
+
+        try await pod.setContainerMemoryLimit("container1", bytes: 256.mib())
+
+        let buffer = BufferWriter()
+        let exec = try await pod.execInContainer("container1", processID: "cat") { config in
+            config.arguments = ["/bin/cat", "/sys/fs/cgroup/memory.max"]
+            config.stdout = buffer
+        }
+        try await exec.start()
+        _ = try await exec.wait()
+        try await exec.delete()
+
+        try await pod.killContainer("container1", signal: .kill)
+        try await pod.waitContainer("container1")
+        try await pod.stop()
+
+        let limit = String(decoding: buffer.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard limit == "\(256.mib())" else {
+            throw IntegrationError.assert(msg: "memory.max \(limit) after setContainerMemoryLimit")
+        }
+    }
+
     func testPodExecInContainerEnv() async throws {
         let id = "test-pod-exec-in-container-env"
 
