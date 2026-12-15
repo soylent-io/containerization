@@ -11,6 +11,7 @@ block in progress is its change in `openspec/changes/`.
 | `README.md` | this page: rules, blocks in order of work, open questions | the order and the scope |
 | `findings.md` | what the code and upstream say today, with how each point was checked | the starting state |
 | `decisions.md` | choices that span blocks | the choices |
+| `upstream.md` | fork changes and their upstream PRs, in both repositories | upstream status |
 
 Marks: **[v]** checked, with how; **[i]** inferred; **[?]** to check.
 
