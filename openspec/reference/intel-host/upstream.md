@@ -17,7 +17,7 @@ description drafted.
 | `LinuxPod` copyIn, copyOut, pause and resume | bfa1d65 | prepared: `pod-parity-upstream` |
 | Wait up to 60 s for the guest agent | 4e24475 | prepared: `agent-wait-deadline` |
 | VZ memory balloon | `memory-balloon` | [#1000](https://github.com/apple/containerization/pull/1000) open (not ours) |
-| `LinuxPod.setContainerMemoryLimit` | `memory-balloon` | to prepare, stacked on #1000 |
+| `LinuxPod.setContainerMemoryLimit` | 4ae0303 | prepared: `balloon-memory-limit` (independent of #1000) |
 | Kernel 6.18.67 build | — | [#1046](https://github.com/apple/containerization/pull/1046) closed |
 
 Fork only: Intel CI and its fixes, `README.x86_64.md`, `openspec/`.
@@ -33,7 +33,7 @@ Fork only: Intel CI and its fixes, `README.x86_64.md`, `openspec/`.
 | `container pause` and `unpause` | 8fe531d1 | prepared: `pause-resume` (needs #1051) |
 | Wait for launchd to remove a job after bootout | 213a08d5 | prepared: `bootout-wait` |
 | Runtime helper runs the container in a `LinuxPod`; `--network container:<id>` | b91a74cc, 14a58cf6 | prepared: `network-container-upstream` (needs pause and the pod changes) |
-| `container update --memory` | `memory-balloon` | to prepare (needs #1000) |
+| `container update --memory` | e1759ae1, 01a482c5 | prepared: `memory-update-upstream`, stacked on `network-container-upstream` (needs #1000 and `balloon-memory-limit`) |
 | Default to Containerization's kernel | — | [#2632](https://github.com/apple/container/pull/2632) closed |
 
 Fork only: x86_64 release packages and Intel CI, `update-container.sh` changes,
