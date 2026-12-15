@@ -617,6 +617,7 @@ struct IntegrationSuite: AsyncParsableCommand {
             Test("pod exec in container", testPodExecInContainer),
             Test("pod copy and pause", testPodCopyAndPause),
             Test("pod container memory limit", testPodContainerMemoryLimit),
+            Test("balloon measurement (opt-in)", testBalloonMeasurement),
             Test("pod exec in container env", testPodExecInContainerEnv),
             Test("pod container hostname", testPodContainerHostname),
             Test("pod container hostname defaults to container id", testPodContainerHostnameDefaultsToContainerID),
