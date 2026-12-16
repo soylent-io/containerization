@@ -488,9 +488,9 @@ extension VZVirtualMachineInstance.Configuration {
     }
 
     /// The directories of the unified virtiofs device, keyed by the hash of their path.
-    static func virtioFSDirectories(_ mountsByID: [String: [Mount]]) throws -> [String: VZSharedDirectory] {
+    func virtioFSDirectories() throws -> [String: VZSharedDirectory] {
         var directories: [String: VZSharedDirectory] = [:]
-        for (_, mounts) in mountsByID {
+        for (_, mounts) in self.mountsByID {
             for mount in mounts {
                 guard case .virtiofs(_) = mount.runtimeOptions else { continue }
                 guard FileManager.default.fileExists(atPath: mount.source) else {
@@ -594,7 +594,7 @@ extension VZVirtualMachineInstance.Configuration {
 
         // Create the unified virtiofs device with VZMultipleDirectoryShare
         // This device hosts all virtiofs shares and supports runtime updates
-        let directories = try Self.virtioFSDirectories(self.mountsByID)
+        let directories = try self.virtioFSDirectories()
         let multiShare = VZMultipleDirectoryShare(directories: directories)
         let virtiofsDevice = VZVirtioFileSystemDeviceConfiguration(tag: "virtiofs")
         virtiofsDevice.share = multiShare

@@ -59,10 +59,11 @@ struct loop_config {
 };
 
 static int configure(int dev, int file, int readonly) {
+    uint32_t flags = LO_FLAGS_AUTOCLEAR | (readonly ? LO_FLAGS_READ_ONLY : 0);
     struct loop_config config;
     memset(&config, 0, sizeof(config));
     config.fd = (unsigned int)file;
-    config.info.lo_flags = LO_FLAGS_AUTOCLEAR | (readonly ? LO_FLAGS_READ_ONLY : 0);
+    config.info.lo_flags = flags;
     if (ioctl(dev, LOOP_CONFIGURE, &config) == 0) {
         return 0;
     }
@@ -75,7 +76,7 @@ static int configure(int dev, int file, int readonly) {
     }
     struct loop_info64 info;
     memset(&info, 0, sizeof(info));
-    info.lo_flags = LO_FLAGS_AUTOCLEAR | (readonly ? LO_FLAGS_READ_ONLY : 0);
+    info.lo_flags = flags;
     if (ioctl(dev, LOOP_SET_STATUS64, &info) != 0) {
         int err = -errno;
         ioctl(dev, LOOP_CLR_FD, 0);
@@ -84,8 +85,9 @@ static int configure(int dev, int file, int readonly) {
     return 0;
 }
 
-int cz_loop_attach(const char *path, int readonly, char *out_dev, size_t out_dev_len) {
-    int file = open(path, (readonly ? O_RDONLY : O_RDWR) | O_CLOEXEC);
+int cz_loop_attach(const char *path, int readonly, int *out_number) {
+    int mode = (readonly ? O_RDONLY : O_RDWR) | O_CLOEXEC;
+    int file = open(path, mode);
     if (file < 0) {
         return -errno;
     }
@@ -103,14 +105,16 @@ int cz_loop_attach(const char *path, int readonly, char *out_dev, size_t out_dev
             result = -errno;
             break;
         }
-        snprintf(out_dev, out_dev_len, "/dev/loop%d", number);
-        int dev = open(out_dev, (readonly ? O_RDONLY : O_RDWR) | O_CLOEXEC);
+        char name[32];
+        snprintf(name, sizeof(name), "/dev/loop%d", number);
+        int dev = open(name, mode);
         if (dev < 0) {
             result = -errno;
             break;
         }
         result = configure(dev, file, readonly);
         if (result == 0) {
+            *out_number = number;
             result = dev;
         } else {
             close(dev);

@@ -284,8 +284,8 @@ extension Mount {
             return
         }
         let readOnly = options.contains("ro")
-        var device = [CChar](repeating: 0, count: 64)
-        let fd = cz_loop_attach(source, readOnly ? 1 : 0, &device, device.count)
+        var number: Int32 = 0
+        let fd = cz_loop_attach(source, readOnly ? 1 : 0, &number)
         guard fd >= 0 else {
             throw Error.errno(-fd, "failed to attach \(source) to a loop device")
         }
@@ -293,7 +293,7 @@ extension Mount {
         defer { close(fd) }
         let loop = Mount(
             type: type,
-            source: String(decoding: device.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self),
+            source: "/dev/loop\(number)",
             target: target,
             options: options.filter { $0 != "loop" }
         )
