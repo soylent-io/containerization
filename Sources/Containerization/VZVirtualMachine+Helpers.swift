@@ -123,7 +123,7 @@ extension VZVirtualMachine {
 
 extension VZVirtualMachine {
     func waitForAgent(queue: DispatchQueue) async throws -> FileHandle {
-        // A deadline, not a retry count: connect attempts slow down when many VMs boot at once.
+        // Bounded by time: connect attempts slow down when many VMs boot at once.
         let agentConnectionTimeout: Duration = .seconds(60)
         let agentConnectionSleepDuration: Duration = .milliseconds(20)
 
@@ -132,6 +132,15 @@ extension VZVirtualMachine {
             do {
                 return try await self.connect(queue: queue, port: Vminitd.port).dupHandle()
             } catch {
+                // Retrying can't help once the VM has stopped.
+                let state = queue.sync { self.state }
+                if state == .stopped || state == .error {
+                    throw ContainerizationError(
+                        .invalidState,
+                        message: "virtual machine stopped before the agent connected",
+                        cause: error
+                    )
+                }
                 try await Task.sleep(for: agentConnectionSleepDuration)
             }
         }
