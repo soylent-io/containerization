@@ -237,6 +237,17 @@ public final class LinuxPod: Sendable {
         var unifiedVirtiofsMounted: Bool = false
         // Volumes attached at runtime via attachVolume, unmounted at stop().
         var attachedVolumes: [PodVolume] = []
+
+        func startedContainerVM(_ containerID: String, _ operation: String) throws -> any VirtualMachineInstance {
+            let createdState = try phase.createdState(operation)
+            guard let container = containers[containerID] else {
+                throw ContainerizationError(.notFound, message: "container \(containerID) not found in pod")
+            }
+            guard container.state == .started else {
+                throw ContainerizationError(.invalidState, message: "container \(containerID) must be started to \(operation)")
+            }
+            return createdState.vm
+        }
     }
 
     private enum Phase: Sendable {
@@ -1623,12 +1634,17 @@ extension LinuxPod {
         try await self.withVirtualMachineInstance { try await $0.resume() }
     }
 
-    /// Set a started container's memory limit (its cgroup's `memory.max`).
+    /// Set a started container's memory limit (its cgroup's `memory.max`;
+    /// the kernel rounds it down to a page multiple, other cgroup memory
+    /// settings stay). Lowering it below the container's usage makes the
+    /// kernel reclaim memory and may OOM-kill the container's processes.
     public func setContainerMemoryLimit(_ containerID: String, bytes: UInt64) async throws {
-        let vm = try await self.startedContainerVM(containerID, "setContainerMemoryLimit")
-        let path = "/sys/fs/cgroup\(Self.cgroupsPath(containerID, podID: self.id))/memory.max"
-        try await vm.withAgent { agent in
-            try await agent.writeFile(path: path, data: Data("\(bytes)".utf8), flags: .init(), mode: 0)
+        try await self.state.withLock { state in
+            let vm = try state.startedContainerVM(containerID, "setContainerMemoryLimit")
+            let path = "/sys/fs/cgroup\(Self.cgroupsPath(containerID, podID: self.id))/memory.max"
+            try await vm.withAgent { agent in
+                try await agent.writeFile(path: path, data: Data("\(bytes)".utf8), flags: .init(), mode: 0)
+            }
         }
     }
 
@@ -1662,16 +1678,7 @@ extension LinuxPod {
     }
 
     private func startedContainerVM(_ containerID: String, _ operation: String) async throws -> any VirtualMachineInstance {
-        try await self.state.withLock { state in
-            let createdState = try state.phase.createdState(operation)
-            guard let container = state.containers[containerID] else {
-                throw ContainerizationError(.notFound, message: "container \(containerID) not found in pod")
-            }
-            guard container.state == .started else {
-                throw ContainerizationError(.invalidState, message: "container \(containerID) must be started to \(operation)")
-            }
-            return createdState.vm
-        }
+        try await self.state.withLock { try $0.startedContainerVM(containerID, operation) }
     }
 
     /// Close a container's standard input to signal no more input is arriving.
