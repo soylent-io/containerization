@@ -33,8 +33,8 @@ enum GuestCopy {
         queue: DispatchQueue,
         from source: URL,
         to destination: URL,
-        mode: UInt32 = 0o644,
-        createParents: Bool = true,
+        mode: UInt32,
+        createParents: Bool,
         chunkSize: Int
     ) async throws {
 
@@ -202,7 +202,7 @@ enum GuestCopy {
         queue: DispatchQueue,
         from source: URL,
         to destination: URL,
-        createParents: Bool = true,
+        createParents: Bool,
         chunkSize: Int
     ) async throws {
 

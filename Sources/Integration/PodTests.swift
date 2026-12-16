@@ -223,21 +223,31 @@ extension IntegrationSuite {
         let hostIn = dir.appending(path: "in.txt")
         try "pod copy".write(to: hostIn, atomically: true, encoding: .utf8)
 
-        try await pod.copyIn("container1", from: hostIn, to: URL(filePath: "/tmp/copied.txt"))
-        try await pod.pause()
-        try await pod.resume()
-
         let buffer = BufferWriter()
-        let exec = try await pod.execInContainer("container1", processID: "cat") { config in
-            config.arguments = ["/bin/cat", "/tmp/copied.txt"]
-            config.stdout = buffer
-        }
-        try await exec.start()
-        let status = try await exec.wait()
-        try await exec.delete()
-
         let hostOut = dir.appending(path: "out.txt")
-        try await pod.copyOut("container1", from: URL(filePath: "/tmp/copied.txt"), to: hostOut)
+        let status: ExitStatus
+        do {
+            try await pod.copyIn("container1", from: hostIn, to: URL(filePath: "/tmp/copied.txt"))
+            try await pod.pause()
+            do {
+                try await pod.copyIn("container1", from: hostIn, to: URL(filePath: "/tmp/paused.txt"))
+                throw IntegrationError.assert(msg: "copyIn succeeded on a paused pod")
+            } catch let error as ContainerizationError where error.code == .invalidState {}
+            try await pod.resume()
+
+            let exec = try await pod.execInContainer("container1", processID: "cat") { config in
+                config.arguments = ["/bin/cat", "/tmp/copied.txt"]
+                config.stdout = buffer
+            }
+            try await exec.start()
+            status = try await exec.wait()
+            try await exec.delete()
+
+            try await pod.copyOut("container1", from: URL(filePath: "/tmp/copied.txt"), to: hostOut)
+        } catch {
+            try? await pod.stop()
+            throw error
+        }
 
         try await pod.killContainer("container1", signal: .kill)
         try await pod.waitContainer("container1")

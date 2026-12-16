@@ -227,7 +227,8 @@ public final class LinuxPod: Sendable {
     // Ports we request the guest to allocate for unix socket relays from
     // the host.
     private let guestVsockPorts: Atomic<UInt32>
-    private let copyQueue = DispatchQueue(label: "com.apple.containerization.pod.copy")
+    // Concurrent: copies to different containers run in parallel.
+    private let copyQueue = DispatchQueue(label: "com.apple.containerization.pod.copy", attributes: .concurrent)
 
     private struct State: Sendable {
         var phase: Phase
@@ -255,6 +256,8 @@ public final class LinuxPod: Sendable {
         case initialized
         /// The pod's virtual machine has been setup and the runtime environment has been configured.
         case created(CreatedState)
+        /// The pod's virtual machine is paused.
+        case paused(CreatedState)
         /// An error occurred during the lifetime of this class.
         case errored(Swift.Error)
 
@@ -269,12 +272,25 @@ public final class LinuxPod: Sendable {
                 return state
             case .errored(let err):
                 throw err
+            case .paused:
+                throw Self.pausedError(operation)
             default:
                 throw ContainerizationError(
                     .invalidState,
                     message: "failed to \(operation): pod must be created"
                 )
             }
+        }
+
+        /// Agent calls on a paused pod would block until resume, so fail them instead.
+        func checkNotPaused(_ operation: String) throws {
+            if case .paused = self {
+                throw Self.pausedError(operation)
+            }
+        }
+
+        static func pausedError(_ operation: String) -> ContainerizationError {
+            ContainerizationError(.invalidState, message: "failed to \(operation): pod is paused")
         }
 
         mutating func validateForCreate() throws {
@@ -711,6 +727,9 @@ extension LinuxPod {
                     try? await vm.releaseVirtioFS(id: id)
                     throw error
                 }
+
+            case .paused:
+                throw Phase.pausedError("addContainer")
 
             case .errored(let err):
                 throw err
@@ -1350,6 +1369,17 @@ extension LinuxPod {
             if case .initialized = state.phase {
                 return
             }
+            // Teardown needs the guest running.
+            if case .paused(let pausedState) = state.phase {
+                do {
+                    try await pausedState.vm.resume()
+                } catch {
+                    try? await pausedState.vm.stop()
+                    state.phase.setErrored(error: error)
+                    throw error
+                }
+                state.phase = .created(pausedState)
+            }
             let createdState = try state.phase.createdState("stop")
 
             do {
@@ -1415,6 +1445,7 @@ extension LinuxPod {
     /// Send a signal to a container.
     public func killContainer(_ containerID: String, signal: Signal) async throws {
         try await self.state.withLock { state in
+            try state.phase.checkNotPaused("killContainer")
             guard let container = state.containers[containerID], let process = container.process else {
                 throw ContainerizationError(
                     .notFound,
@@ -1429,6 +1460,7 @@ extension LinuxPod {
     @discardableResult
     public func waitContainer(_ containerID: String, timeoutInSeconds: Int64? = nil) async throws -> ExitStatus {
         let process = try await self.state.withLock { state in
+            try state.phase.checkNotPaused("waitContainer")
             guard let container = state.containers[containerID], let process = container.process else {
                 throw ContainerizationError(
                     .notFound,
@@ -1443,6 +1475,7 @@ extension LinuxPod {
     /// Resize a container's terminal (if one was requested).
     public func resizeContainer(_ containerID: String, to: Terminal.Size) async throws {
         try await self.state.withLock { state in
+            try state.phase.checkNotPaused("resizeContainer")
             guard let container = state.containers[containerID], let process = container.process else {
                 throw ContainerizationError(
                     .notFound,
@@ -1625,13 +1658,26 @@ extension LinuxPod {
     }
 
     /// Pause the pod's virtual machine, and with it every container in the pod.
+    /// Until ``resume()``, new operations that reach the guest fail, except
+    /// ``stop()``, which resumes first. Operations already in flight, such as
+    /// copies or waits, stall until then.
     public func pause() async throws {
-        try await self.withVirtualMachineInstance { try await $0.pause() }
+        try await self.state.withLock { state in
+            let createdState = try state.phase.createdState("pause")
+            try await createdState.vm.pause()
+            state.phase = .paused(createdState)
+        }
     }
 
     /// Resume the pod's virtual machine.
     public func resume() async throws {
-        try await self.withVirtualMachineInstance { try await $0.resume() }
+        try await self.state.withLock { state in
+            guard case .paused(let createdState) = state.phase else {
+                throw ContainerizationError(.invalidState, message: "failed to resume: pod is not paused")
+            }
+            try await createdState.vm.resume()
+            state.phase = .created(createdState)
+        }
     }
 
     /// Set a started container's memory limit (its cgroup's `memory.max`;
@@ -1684,6 +1730,7 @@ extension LinuxPod {
     /// Close a container's standard input to signal no more input is arriving.
     public func closeContainerStdin(_ containerID: String) async throws {
         try await self.state.withLock { state in
+            try state.phase.checkNotPaused("closeContainerStdin")
             guard let container = state.containers[containerID], let process = container.process else {
                 throw ContainerizationError(
                     .notFound,
