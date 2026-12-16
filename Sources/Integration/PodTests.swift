@@ -2376,15 +2376,21 @@ extension IntegrationSuite {
 
         // The seed's boot-time share must keep working after the hotplug replaces the virtiofs share.
         let seedContent = "hello from the seed's share"
-        let seedFile = FileManager.default.uniqueTemporaryDirectory(create: true).appendingPathComponent("seed.txt")
-        try seedContent.write(to: seedFile, atomically: true, encoding: .utf8)
+        let seedDirectory = FileManager.default.uniqueTemporaryDirectory(create: true)
+        defer { try? FileManager.default.removeItem(at: seedDirectory) }
+        try seedContent.write(to: seedDirectory.appendingPathComponent("seed.txt"), atomically: true, encoding: .utf8)
         try await pod.addContainer("seed", rootfs: try cloneRootfs(bs.rootfs, testID: id, containerID: "seed")) { config in
             config.process.arguments = ["/bin/sleep", "infinity"]
-            config.mounts.append(.share(source: seedFile.deletingLastPathComponent().path, destination: "/seed"))
+            config.mounts.append(.share(source: seedDirectory.path, destination: "/seed"))
         }
 
         try await pod.create()
-        try await pod.startContainer("seed")
+        do {
+            try await pod.startContainer("seed")
+        } catch {
+            try? await pod.stop()
+            throw error
+        }
 
         let buffer = BufferWriter()
         try await pod.addContainer("hot", rootfs: try cloneRootfs(bs.rootfs, testID: id, containerID: "hot")) { config in
@@ -2407,9 +2413,9 @@ extension IntegrationSuite {
             try await exec.delete()
             try await pod.stop()
 
-            guard seedStatus.exitCode == 0, String(data: seedBuffer.data, encoding: .utf8) == seedContent else {
-                throw IntegrationError.assert(
-                    msg: "seed share: status \(seedStatus), got '\(String(data: seedBuffer.data, encoding: .utf8) ?? "nil")'")
+            let seedOut = String(data: seedBuffer.data, encoding: .utf8)
+            guard seedStatus.exitCode == 0, seedOut == seedContent else {
+                throw IntegrationError.assert(msg: "seed share: status \(seedStatus), got '\(seedOut ?? "nil")'")
             }
 
             guard status.exitCode == 0 else {

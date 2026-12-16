@@ -17,17 +17,15 @@
 #ifndef __CZ_LOOP_H
 #define __CZ_LOOP_H
 
-#include <stddef.h>
-
 /*
  * Attach `path` to a free loop device with autoclear set, and write the
- * device path into `out_dev`. The device detaches when its last user goes
+ * device number N of /dev/loopN into `out_number`. The device detaches when its last user goes
  * away, so keep the returned fd open until the device is mounted, then close it.
  *
  * Returns the open loop device fd on success, -errno on failure.
  *
  * Linux-only; on other targets the symbol is not provided.
  */
-int cz_loop_attach(const char *path, int readonly, char *out_dev, size_t out_dev_len);
+int cz_loop_attach(const char *path, int readonly, int *out_number);
 
 #endif /* __CZ_LOOP_H */
