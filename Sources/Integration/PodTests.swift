@@ -274,16 +274,20 @@ extension IntegrationSuite {
             config.stdout = buffer
         }
         try await exec.start()
-        _ = try await exec.wait()
+        let status = try await exec.wait()
         try await exec.delete()
 
         try await pod.killContainer("container1", signal: .kill)
         try await pod.waitContainer("container1")
         try await pod.stop()
 
+        guard status.exitCode == 0 else {
+            throw IntegrationError.assert(msg: "cat status \(status) != 0")
+        }
         let limit = String(decoding: buffer.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard limit == "\(256.mib())" else {
-            throw IntegrationError.assert(msg: "memory.max \(limit) after setContainerMemoryLimit")
+        let expected = "\(256.mib())"
+        guard limit == expected else {
+            throw IntegrationError.assert(msg: "memory.max \(limit) != expected \(expected)")
         }
     }
 
