@@ -204,6 +204,64 @@ extension IntegrationSuite {
         }
     }
 
+    func testPodCopyAndPause() async throws {
+        let id = "test-pod-copy-and-pause"
+
+        let bs = try await bootstrap(id)
+        let pod = try LinuxPod(id, vmm: bs.vmm, vm: .default) { config in
+            config.bootLog = bs.bootLog
+        }
+        try await pod.addContainer("container1", rootfs: bs.rootfs) { config in
+            config.process.arguments = ["/bin/sleep", "100"]
+        }
+        try await pod.create()
+        try await pod.startContainer("container1")
+
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let hostIn = dir.appending(path: "in.txt")
+        try "pod copy".write(to: hostIn, atomically: true, encoding: .utf8)
+
+        let buffer = BufferWriter()
+        let hostOut = dir.appending(path: "out.txt")
+        let status: ExitStatus
+        do {
+            try await pod.copyIn("container1", from: hostIn, to: URL(filePath: "/tmp/copied.txt"))
+            try await pod.pause()
+            do {
+                try await pod.copyIn("container1", from: hostIn, to: URL(filePath: "/tmp/paused.txt"))
+                throw IntegrationError.assert(msg: "copyIn succeeded on a paused pod")
+            } catch let error as ContainerizationError where error.code == .invalidState {}
+            try await pod.resume()
+
+            let exec = try await pod.execInContainer("container1", processID: "cat") { config in
+                config.arguments = ["/bin/cat", "/tmp/copied.txt"]
+                config.stdout = buffer
+            }
+            try await exec.start()
+            status = try await exec.wait()
+            try await exec.delete()
+
+            try await pod.copyOut("container1", from: URL(filePath: "/tmp/copied.txt"), to: hostOut)
+        } catch {
+            try? await pod.stop()
+            throw error
+        }
+
+        try await pod.killContainer("container1", signal: .kill)
+        try await pod.waitContainer("container1")
+        try await pod.stop()
+
+        guard status.exitCode == 0, String(data: buffer.data, encoding: .utf8) == "pod copy" else {
+            throw IntegrationError.assert(msg: "cat after copyIn: \(status), '\(String(decoding: buffer.data, as: UTF8.self))'")
+        }
+        let out = try String(contentsOf: hostOut, encoding: .utf8)
+        guard out == "pod copy" else {
+            throw IntegrationError.assert(msg: "copyOut returned '\(out)'")
+        }
+    }
+
     func testPodExecInContainerEnv() async throws {
         let id = "test-pod-exec-in-container-env"
 
