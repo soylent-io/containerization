@@ -337,10 +337,17 @@ public struct ContainerStatistics: Sendable {
         /// `targetBytes` while the guest inflates or deflates, and stays below it when the guest
         /// can't free enough memory or deflates on OOM. `nil` if no balloon driver is bound in the guest.
         public var sizeBytes: UInt64?
+        /// The guest's `MemAvailable` from `/proc/meminfo`: memory it can give up without swapping.
+        /// Memory the balloon holds doesn't count. `nil` if the guest doesn't report it.
+        public var memAvailableBytes: UInt64?
+        /// The guest's `MemTotal` from `/proc/meminfo`. `nil` if the guest doesn't report it.
+        public var memTotalBytes: UInt64?
 
-        public init(targetBytes: UInt64? = nil, sizeBytes: UInt64? = nil) {
+        public init(targetBytes: UInt64? = nil, sizeBytes: UInt64? = nil, memAvailableBytes: UInt64? = nil, memTotalBytes: UInt64? = nil) {
             self.targetBytes = targetBytes
             self.sizeBytes = sizeBytes
+            self.memAvailableBytes = memAvailableBytes
+            self.memTotalBytes = memTotalBytes
         }
     }
 

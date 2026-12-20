@@ -1434,7 +1434,9 @@ extension VirtualMachineInstance {
         }
         if categories.contains(.memoryBalloon), let target = await memoryBalloonTarget() {
             for i in stats.indices {
-                stats[i].memoryBalloon = .init(targetBytes: target, sizeBytes: stats[i].memoryBalloon?.sizeBytes)
+                var balloon = stats[i].memoryBalloon ?? .init()
+                balloon.targetBytes = target
+                stats[i].memoryBalloon = balloon
             }
         }
         return stats

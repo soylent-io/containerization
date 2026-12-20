@@ -47,6 +47,27 @@ struct MemoryBalloonStatisticsTests {
         #expect(try await statistics(guest: nil, target: 200, categories: .memory) == nil)
     }
 
+    @Test func keepsGuestMemoryWithTarget() async throws {
+        let guest = ContainerStatistics.MemoryBalloonStatistics(sizeBytes: 100, memAvailableBytes: 300, memTotalBytes: 400)
+        #expect(
+            try await statistics(guest: guest, target: 200)
+                == .init(targetBytes: 200, sizeBytes: 100, memAvailableBytes: 300, memTotalBytes: 400))
+    }
+
+    @Test func readsGuestMemoryFromProto() {
+        let proto = Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats.with {
+            $0.sizeBytes = 1
+            $0.memAvailableBytes = 2
+            $0.memTotalBytes = 3
+        }
+        #expect(ContainerStatistics.MemoryBalloonStatistics(proto) == .init(sizeBytes: 1, memAvailableBytes: 2, memTotalBytes: 3))
+    }
+
+    @Test func olderGuestReportsNoMemory() {
+        let proto = Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats.with { $0.sizeBytes = 1 }
+        #expect(ContainerStatistics.MemoryBalloonStatistics(proto) == .init(sizeBytes: 1))
+    }
+
     @Test func timesOutWhenGuestHangs() async throws {
         let vm = BalloonVirtualMachineInstance(guest: nil, target: nil, hang: true)
         let start = ContinuousClock.now

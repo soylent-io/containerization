@@ -2027,6 +2027,12 @@ public nonisolated struct Com_Apple_Containerization_Sandbox_V3_MemoryBalloonSta
   /// else balloon_inflate - balloon_deflate, times the page size.
   public var sizeBytes: UInt64 = 0
 
+  /// /proc/meminfo MemAvailable, in bytes.
+  public var memAvailableBytes: UInt64 = 0
+
+  /// /proc/meminfo MemTotal, in bytes. Zero from guests that predate it.
+  public var memTotalBytes: UInt64 = 0
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -5270,7 +5276,7 @@ nonisolated extension Com_Apple_Containerization_Sandbox_V3_FilesystemStats: Swi
 
 nonisolated extension Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".MemoryBalloonStats"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}size_bytes\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}size_bytes\0\u{3}mem_available_bytes\0\u{3}mem_total_bytes\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5279,6 +5285,8 @@ nonisolated extension Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats: 
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularUInt64Field(value: &self.sizeBytes) }()
+      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.memAvailableBytes) }()
+      case 3: try { try decoder.decodeSingularUInt64Field(value: &self.memTotalBytes) }()
       default: break
       }
     }
@@ -5288,11 +5296,19 @@ nonisolated extension Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats: 
     if self.sizeBytes != 0 {
       try visitor.visitSingularUInt64Field(value: self.sizeBytes, fieldNumber: 1)
     }
+    if self.memAvailableBytes != 0 {
+      try visitor.visitSingularUInt64Field(value: self.memAvailableBytes, fieldNumber: 2)
+    }
+    if self.memTotalBytes != 0 {
+      try visitor.visitSingularUInt64Field(value: self.memTotalBytes, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats, rhs: Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats) -> Bool {
     if lhs.sizeBytes != rhs.sizeBytes {return false}
+    if lhs.memAvailableBytes != rhs.memAvailableBytes {return false}
+    if lhs.memTotalBytes != rhs.memTotalBytes {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

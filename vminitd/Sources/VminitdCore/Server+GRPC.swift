@@ -1697,7 +1697,14 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
             var balloonStats: Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats?
             if wantMemoryBalloon {
                 do {
-                    balloonStats = try MemoryBalloon.size().map { size in .with { $0.sizeBytes = size } }
+                    if let size = try MemoryBalloon.size() {
+                        let memory = try MemoryBalloon.memory()
+                        balloonStats = .with {
+                            $0.sizeBytes = size
+                            $0.memAvailableBytes = memory?.availableBytes ?? 0
+                            $0.memTotalBytes = memory?.totalBytes ?? 0
+                        }
+                    }
                 } catch {
                     log.warning("failed to read memory balloon stats", metadata: ["error": "\(error)"])
                 }

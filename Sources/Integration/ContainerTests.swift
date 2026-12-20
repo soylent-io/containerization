@@ -741,8 +741,10 @@ extension IntegrationSuite {
                 return stats
             }
             let idle = try await balloon()
-            guard idle?.targetBytes == 0, idle?.sizeBytes == 0 else {
-                throw IntegrationError.assert(msg: "expected an empty balloon before inflating, got \(String(describing: idle))")
+            guard idle?.targetBytes == 0, idle?.sizeBytes == 0, let idleAvailable = idle?.memAvailableBytes, idleAvailable > 0,
+                let total = idle?.memTotalBytes, total > idleAvailable
+            else {
+                throw IntegrationError.assert(msg: "expected an empty balloon and guest meminfo before inflating, got \(String(describing: idle))")
             }
 
             // Inflating the balloon forces the guest to reclaim the cache, so usage should drop.
@@ -761,6 +763,10 @@ extension IntegrationSuite {
             let inflated = try await balloon { $0?.sizeBytes == configured - target }
             guard inflated?.targetBytes == configured - target, inflated?.sizeBytes == configured - target else {
                 throw IntegrationError.assert(msg: "unexpected balloon stats after inflating: \(String(describing: inflated))")
+            }
+            // Memory the balloon holds is no longer available to the guest.
+            guard let inflatedAvailable = inflated?.memAvailableBytes, inflatedAvailable + (configured - target) / 2 < idleAvailable else {
+                throw IntegrationError.assert(msg: "MemAvailable did not drop after inflating: \(idleAvailable) -> \(String(describing: inflated))")
             }
 
             try await vm.setTargetVirtualMachineMemory(size: configured)
