@@ -709,10 +709,14 @@ extension IntegrationSuite {
 
             let configured = container.vm.memoryInBytes
             let mib: UInt64 = 1 << 20
+            // Leave the guest half its memory: too little for the cache fill below, enough to run in.
+            // A target near the guest's own footprint starves vminitd and hangs its RPCs.
+            let target = configured / 2 / mib * mib
 
             // Fill the page cache, which counts toward the container's memory usage but is reclaimable.
+            // Reading a sparse file caches zeroed pages without using disk space.
             let load = try await container.exec("fill-cache") { config in
-                config.arguments = ["sh", "-c", "dd if=/dev/zero of=/root/balloon bs=1M count=128 status=none && sync && cat /root/balloon > /dev/null"]
+                config.arguments = ["sh", "-c", "dd if=/dev/zero of=/root/balloon bs=1M count=0 seek=\(target / mib) status=none && cat /root/balloon > /dev/null"]
             }
             try await load.start()
             let loadStatus = try await load.wait()
@@ -721,12 +725,28 @@ extension IntegrationSuite {
                 throw IntegrationError.assert(msg: "cache fill failed, status \(loadStatus)")
             }
             let before = try await container.statistics(categories: .memory).memory?.usageBytes ?? 0
-            guard before > 128 * mib else {
-                throw IntegrationError.assert(msg: "expected the cache fill to raise usage above 128 MiB, got \(before)")
+            guard before > target else {
+                throw IntegrationError.assert(msg: "expected the cache fill to raise usage above \(target), got \(before)")
+            }
+
+            // Polls the balloon stats for up to 30s until `done`, returning the last reading.
+            func balloon(
+                until done: (ContainerStatistics.MemoryBalloonStatistics?) -> Bool = { _ in true }
+            ) async throws -> ContainerStatistics.MemoryBalloonStatistics? {
+                var stats = try await container.statistics(categories: .memoryBalloon).memoryBalloon
+                for _ in 0..<300 where !done(stats) {
+                    try await Task.sleep(for: .milliseconds(100))
+                    stats = try await container.statistics(categories: .memoryBalloon).memoryBalloon
+                }
+                return stats
+            }
+            let idle = try await balloon()
+            guard idle?.targetBytes == 0, idle?.sizeBytes == 0 else {
+                throw IntegrationError.assert(msg: "expected an empty balloon before inflating, got \(String(describing: idle))")
             }
 
             // Inflating the balloon forces the guest to reclaim the cache, so usage should drop.
-            try await vm.setTargetVirtualMachineMemory(size: configured / 8 / mib * mib)
+            try await vm.setTargetVirtualMachineMemory(size: target)
             var after = before
             for _ in 0..<50 {
                 try await Task.sleep(for: .milliseconds(100))
@@ -737,7 +757,17 @@ extension IntegrationSuite {
                 throw IntegrationError.assert(msg: "memory usage did not drop after inflating the balloon: \(before) -> \(after)")
             }
 
+            // The guest's balloon driver reaches the target and reports what it holds.
+            let inflated = try await balloon { $0?.sizeBytes == configured - target }
+            guard inflated?.targetBytes == configured - target, inflated?.sizeBytes == configured - target else {
+                throw IntegrationError.assert(msg: "unexpected balloon stats after inflating: \(String(describing: inflated))")
+            }
+
             try await vm.setTargetVirtualMachineMemory(size: configured)
+            let deflated = try await balloon { $0?.sizeBytes == 0 }
+            guard deflated?.targetBytes == 0, deflated?.sizeBytes == 0 else {
+                throw IntegrationError.assert(msg: "balloon did not deflate: \(String(describing: deflated))")
+            }
 
             // Sizes outside what the vm can honor are rejected.
             for invalid in [configured + mib, configured / 2 + 1, 0] {

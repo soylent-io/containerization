@@ -1308,17 +1308,13 @@ extension LinuxContainer {
         try await self.state.withLock {
             let state = try $0.startedState("statistics")
 
-            let stats = try await state.vm.withAgent { agent in
-                let allStats = try await agent.containerStatistics(containerIDs: [self.id], categories: categories)
-                guard let containerStats = allStats.first else {
-                    throw ContainerizationError(
-                        .notFound,
-                        message: "statistics for container \(self.id) not found"
-                    )
-                }
-                return containerStats
+            let allStats = try await state.vm.containerStatistics(containerIDs: [self.id], categories: categories)
+            guard let stats = allStats.first else {
+                throw ContainerizationError(
+                    .notFound,
+                    message: "statistics for container \(self.id) not found"
+                )
             }
-
             return stats
         }
     }
@@ -1422,6 +1418,19 @@ extension VirtualMachineInstance {
             try? await agent.close()
             throw error
         }
+    }
+
+    /// The guest's statistics for `containerIDs`, plus the balloon target the host set.
+    func containerStatistics(containerIDs: [String], categories: StatCategory) async throws -> [ContainerStatistics] {
+        var stats = try await withAgent { agent in
+            try await agent.containerStatistics(containerIDs: containerIDs, categories: categories)
+        }
+        if categories.contains(.memoryBalloon), let target = await memoryBalloonTarget() {
+            for i in stats.indices {
+                stats[i].memoryBalloon = .init(targetBytes: target, sizeBytes: stats[i].memoryBalloon?.sizeBytes)
+            }
+        }
+        return stats
     }
 }
 
