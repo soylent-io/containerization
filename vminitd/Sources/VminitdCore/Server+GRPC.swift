@@ -260,6 +260,9 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
         do {
             let proxy = try await state.remove(proxy: request.id)
             try await proxy.close()
+        } catch let err as ContainerizationError where err.code == .notFound {
+            // The host tells an unknown relay from one that failed to close.
+            throw err.toRPCError(operation: "stopVsockProxy")
         } catch {
             log.error(
                 "stopVsockProxy",

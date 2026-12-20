@@ -65,6 +65,9 @@ public protocol VirtualMachineInstance: Sendable {
     /// Resume the virtual machine.
     func resume() async throws
 
+    /// Whether devices and mounts can be added while the VM runs.
+    var supportsHotplug: Bool { get }
+
     /// Hotplug a block device, returning the attached filesystem info.
     /// Throws if the VMM does not support hotplug or not available
     /// - Parameter block: The mount configuration for the block device to hotplug
@@ -75,6 +78,7 @@ public protocol VirtualMachineInstance: Sendable {
     /// Register mounts for a container after hotplug.
     /// This is used to add the rootfs and additional mounts to the VM's mount registry
     /// so they can be found when building the container's OCI spec.
+    /// They replace any registered for `id` before.
     /// - Parameter id: The container ID
     /// - Parameter rootfs: The rootfs attachment from hotplug
     /// - Parameter additionalMounts: Additional mounts (like /proc, /sys) to register
@@ -97,6 +101,7 @@ public protocol VirtualMachineInstance: Sendable {
 
 extension VirtualMachineInstance {
     public var virtiofsLayout: VirtiofsLayout { .unified }
+    public var supportsHotplug: Bool { false }
     public func pause() async throws {
         throw ContainerizationError(.unsupported, message: "pause")
     }

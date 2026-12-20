@@ -528,6 +528,28 @@ extension LinuxProcess {
         try await task.value
     }
 
+    /// Releases the host side of a process whose VM is gone, without asking the guest: closes its
+    /// stdio and agent connection and returns its ports. Counts as its deletion.
+    func releaseHostSide() async {
+        let task = self.state.withLock { state -> Task<Void, Error>? in
+            // A deletion already started releases them itself; it may wait on the dead guest.
+            guard state.deletionTask == nil else {
+                return nil
+            }
+            let task = Task<Void, Error> {
+                defer { self.releaseStdioPorts() }
+                self.state.withLock {
+                    $0.stdinRelay?.cancel()
+                    try? $0.stdio.close()
+                }
+                try? await self.agent.close()
+            }
+            state.deletionTask = task
+            return task
+        }
+        _ = try? await task?.value
+    }
+
     private func performDeletion() async throws {
         // Runs after the paths below have closed the host stdio handles, and
         // only once (performDeletion is guarded by state.deletionTask). Ports
