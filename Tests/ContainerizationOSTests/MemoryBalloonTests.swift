@@ -47,4 +47,21 @@ struct MemoryBalloonTests {
         #expect(MemoryBalloon.pages(vmstat: "nr_free_pages 1000\nballoon_inflate 5\n") == nil)
         #expect(MemoryBalloon.pages(vmstat: "") == nil)
     }
+
+    @Test func readsMemInfo() {
+        let meminfo = """
+            MemTotal:        1013084 kB
+            MemFree:          512000 kB
+            MemAvailable:     700000 kB
+            HugePages_Total:       0
+            """
+        let memory = MemoryBalloon.memory(meminfo: meminfo)
+        #expect(memory?.totalBytes == 1_013_084 * 1024)
+        #expect(memory?.availableBytes == 700_000 * 1024)
+    }
+
+    @Test func nilWithoutMemAvailable() {
+        #expect(MemoryBalloon.memory(meminfo: "MemTotal:        1013084 kB\n") == nil)
+        #expect(MemoryBalloon.memory(meminfo: "") == nil)
+    }
 }

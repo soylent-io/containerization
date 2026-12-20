@@ -51,6 +51,25 @@ public enum MemoryBalloon {
         return inflated.subtractingClamped(deflated)
     }
 
+    /// `MemTotal` and `MemAvailable` in bytes, from the contents of `/proc/meminfo`.
+    /// `nil` when either is missing.
+    public static func memory(meminfo: String) -> (totalBytes: UInt64, availableBytes: UInt64)? {
+        var total: UInt64?
+        var available: UInt64?
+        for line in meminfo.split(separator: "\n") {
+            let parts = line.split(separator: " ")
+            guard parts.count == 3, parts[2] == "kB", let kib = UInt64(parts[1]) else { continue }
+            switch parts[0] {
+            case "MemTotal:": total = kib &* 1024
+            case "MemAvailable:": available = kib &* 1024
+            default: continue
+            }
+            if total != nil, available != nil { break }
+        }
+        guard let total, let available else { return nil }
+        return (total, available)
+    }
+
     /// Bytes the guest's balloon driver holds, or `nil` when no virtio_balloon device is bound.
     public static func size() throws -> UInt64? {
         let driver = "/sys/bus/virtio/drivers/virtio_balloon"
@@ -58,5 +77,10 @@ public enum MemoryBalloon {
         guard bound else { return nil }
         let vmstat = try String(contentsOfFile: "/proc/vmstat", encoding: .utf8)
         return pages(vmstat: vmstat).map { $0 &* UInt64(getpagesize()) }
+    }
+
+    /// The guest's `MemTotal` and `MemAvailable`, from `/proc/meminfo`.
+    public static func memory() throws -> (totalBytes: UInt64, availableBytes: UInt64)? {
+        memory(meminfo: try String(contentsOfFile: "/proc/meminfo", encoding: .utf8))
     }
 }

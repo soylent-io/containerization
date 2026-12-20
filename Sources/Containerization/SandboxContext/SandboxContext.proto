@@ -585,4 +585,8 @@ message MemoryBalloonStats {
   // Memory the balloon driver holds: /proc/vmstat nr_balloon_pages (Linux 6.12+),
   // else balloon_inflate - balloon_deflate, times the page size.
   uint64 size_bytes = 1;
+  // /proc/meminfo MemAvailable, in bytes.
+  uint64 mem_available_bytes = 2;
+  // /proc/meminfo MemTotal, in bytes. Zero from guests that predate it.
+  uint64 mem_total_bytes = 3;
 }
