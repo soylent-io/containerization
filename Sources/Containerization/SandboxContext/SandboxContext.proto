@@ -409,6 +409,7 @@ enum StatCategory {
   STAT_CATEGORY_NETWORK = 5;
   STAT_CATEGORY_MEMORY_EVENTS = 6;
   STAT_CATEGORY_FILESYSTEM = 7;
+  STAT_CATEGORY_MEMORY_BALLOON = 8;
 }
 
 message ContainerStatisticsRequest {
@@ -430,6 +431,7 @@ message ContainerStats {
   MemoryEventStats memory_events = 7;
   repeated FilesystemStats filesystem = 8;
   NetworkProtocolStats network_protocols = 9;
+  MemoryBalloonStats memory_balloon = 10;
 }
 
 message ProcessStats {
@@ -574,4 +576,13 @@ message FilesystemStats {
   uint64 inodes = 5;
   // f_ffree: free inodes in the filesystem.
   uint64 free_inodes = 6;
+}
+
+// The guest's virtio memory balloon. It belongs to the VM, so every container
+// reports the same value. Unset when no virtio_balloon device is bound in the
+// guest. Part of the memory balloon category.
+message MemoryBalloonStats {
+  // Memory the balloon driver holds: /proc/vmstat nr_balloon_pages (Linux 6.12+),
+  // else balloon_inflate - balloon_deflate, times the page size.
+  uint64 size_bytes = 1;
 }

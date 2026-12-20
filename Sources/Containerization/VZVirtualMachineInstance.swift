@@ -52,7 +52,8 @@ public final class VZVirtualMachineInstance: Sendable {
 
     /// Ask the guest to keep `size` bytes of memory, via the virtio memory balloon.
     ///
-    /// This is a request: the guest may honor it partly or never, and the result can't be read back.
+    /// This is a request: the guest may honor it partly or never. `memoryBalloonTarget()` reads back what the
+    /// host asked for; the guest reports what its balloon holds in `ContainerStatistics.memoryBalloon`.
     /// `size` must be a multiple of 1 MiB, between `VZVirtualMachineConfiguration.minimumAllowedMemorySize`
     /// and the configured memory.
     public func setTargetVirtualMachineMemory(size: UInt64) async throws {
@@ -68,7 +69,7 @@ public final class VZVirtualMachineInstance: Sendable {
             )
 
             let found: Bool = self.queue.sync {
-                guard let balloon = self.vm.memoryBalloonDevices.lazy.compactMap({ $0 as? VZVirtioTraditionalMemoryBalloonDevice }).first else {
+                guard let balloon = self.balloonDevice else {
                     return false
                 }
                 balloon.targetVirtualMachineMemorySize = size
@@ -78,6 +79,20 @@ public final class VZVirtualMachineInstance: Sendable {
                 throw ContainerizationError(.unsupported, message: "vm has no memory balloon device")
             }
         }
+    }
+
+    /// Memory the balloon is asked to take from the guest: the configured memory minus the target set with
+    /// `setTargetVirtualMachineMemory(size:)`. `nil` without a balloon device.
+    public func memoryBalloonTarget() async -> UInt64? {
+        let configured = self.config.vzMemorySize
+        return self.queue.sync {
+            self.balloonDevice.map { configured - min(configured, $0.targetVirtualMachineMemorySize) }
+        }
+    }
+
+    /// The VM's balloon device. Call on `queue`.
+    private var balloonDevice: VZVirtioTraditionalMemoryBalloonDevice? {
+        self.vm.memoryBalloonDevices.lazy.compactMap { $0 as? VZVirtioTraditionalMemoryBalloonDevice }.first
     }
 
     static func validateBalloonTarget(_ size: UInt64, configured: UInt64, minimum: UInt64) throws {

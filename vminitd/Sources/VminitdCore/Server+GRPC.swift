@@ -1670,9 +1670,20 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
             let wantNetwork = wantAll || categories.contains(.network)
             let wantMemoryEvents = wantAll || categories.contains(.memoryEvents)
             let wantFilesystem = wantAll || categories.contains(.filesystem)
+            let wantMemoryBalloon = wantAll || categories.contains(.memoryBalloon)
 
             // Get all network interfaces (skip loopback) only if needed
             let interfaces = wantNetwork ? try getNetworkInterfaces() : []
+
+            // The balloon belongs to the VM, so read it once for all containers.
+            var balloonStats: Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats?
+            if wantMemoryBalloon {
+                do {
+                    balloonStats = try MemoryBalloon.size().map { size in .with { $0.sizeBytes = size } }
+                } catch {
+                    log.warning("failed to read memory balloon stats", metadata: ["error": "\(error)"])
+                }
+            }
 
             // Get containers to query
             let containerIDs: [String]
@@ -1751,6 +1762,7 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
                         cgStats: cgStats,
                         networkStats: networkStats,
                         protocolStats: protocolStats,
+                        memoryBalloon: balloonStats,
                         memoryEvents: memoryEvents,
                         filesystemStats: filesystemStats,
                         wantProcess: wantProcess,
@@ -1849,6 +1861,7 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
         cgStats: Cgroup2Stats?,
         networkStats: [Com_Apple_Containerization_Sandbox_V3_NetworkStats],
         protocolStats: Com_Apple_Containerization_Sandbox_V3_NetworkProtocolStats?,
+        memoryBalloon: Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats?,
         memoryEvents: MemoryEvents?,
         filesystemStats: [(mountPoint: String, stat: CZ_Statfs)],
         wantProcess: Bool,
@@ -1921,6 +1934,10 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
                 if let protocolStats {
                     $0.networkProtocols = protocolStats
                 }
+            }
+
+            if let memoryBalloon {
+                $0.memoryBalloon = memoryBalloon
             }
 
             if wantMemoryEvents, let events = memoryEvents {

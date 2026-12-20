@@ -26,6 +26,8 @@ public struct ContainerStatistics: Sendable {
     public var filesystem: [FilesystemStatistics]?
     /// Per-protocol traffic for the network namespace. `nil` if not requested or not reported by the guest.
     public var networkProtocols: NetworkProtocolStatistics?
+    /// The VM's memory balloon. `nil` if not requested or the VM has no balloon.
+    public var memoryBalloon: MemoryBalloonStatistics?
 
     public init(
         id: String,
@@ -36,7 +38,8 @@ public struct ContainerStatistics: Sendable {
         networks: [NetworkStatistics]? = nil,
         memoryEvents: MemoryEventStatistics? = nil,
         filesystem: [FilesystemStatistics]? = nil,
-        networkProtocols: NetworkProtocolStatistics? = nil
+        networkProtocols: NetworkProtocolStatistics? = nil,
+        memoryBalloon: MemoryBalloonStatistics? = nil
     ) {
         self.id = id
         self.process = process
@@ -47,6 +50,7 @@ public struct ContainerStatistics: Sendable {
         self.memoryEvents = memoryEvents
         self.filesystem = filesystem
         self.networkProtocols = networkProtocols
+        self.memoryBalloon = memoryBalloon
     }
 
     /// Process statistics for a container.
@@ -319,6 +323,27 @@ public struct ContainerStatistics: Sendable {
         }
     }
 
+    /// The VM's virtio memory balloon: memory the host takes from the guest. It belongs to the VM,
+    /// so all containers in a VM report the same values.
+    ///
+    /// The balloon is set up with deflate-on-OOM, so the guest's MemTotal does not shrink: memory
+    /// the balloon holds shows as used.
+    public struct MemoryBalloonStatistics: Sendable, Equatable {
+        /// What the host asked the balloon to hold: the VM's memory minus the target the host set
+        /// (`VZVirtioTraditionalMemoryBalloonDevice.targetVirtualMachineMemorySize`). `nil` if the
+        /// VMM doesn't report it.
+        public var targetBytes: UInt64?
+        /// What the guest's balloon driver holds, from its kernel's balloon page count. Lags
+        /// `targetBytes` while the guest inflates or deflates, and stays below it when the guest
+        /// can't free enough memory or deflates on OOM. `nil` if no balloon driver is bound in the guest.
+        public var sizeBytes: UInt64?
+
+        public init(targetBytes: UInt64? = nil, sizeBytes: UInt64? = nil) {
+            self.targetBytes = targetBytes
+            self.sizeBytes = sizeBytes
+        }
+    }
+
     /// Filesystem occupancy for a single mount, from statfs(2).
     public struct FilesystemStatistics: Sendable {
         /// The mount point this entry describes.
@@ -367,7 +392,9 @@ public struct StatCategory: OptionSet, Sendable {
     public static let memoryEvents = StatCategory(rawValue: 1 << 5)
     /// Filesystem occupancy statistics.
     public static let filesystem = StatCategory(rawValue: 1 << 6)
+    /// The VM's memory balloon target and size.
+    public static let memoryBalloon = StatCategory(rawValue: 1 << 7)
 
     /// All available statistics categories.
-    public static let all: StatCategory = [.process, .memory, .cpu, .blockIO, .network, .memoryEvents, .filesystem]
+    public static let all: StatCategory = [.process, .memory, .cpu, .blockIO, .network, .memoryEvents, .filesystem, .memoryBalloon]
 }

@@ -728,6 +728,22 @@ extension IntegrationSuite {
                 throw IntegrationError.assert(msg: "expected the cache fill to raise usage above \(target), got \(before)")
             }
 
+            // Polls the balloon stats for up to 30s until `done`, returning the last reading.
+            func balloon(
+                until done: (ContainerStatistics.MemoryBalloonStatistics?) -> Bool = { _ in true }
+            ) async throws -> ContainerStatistics.MemoryBalloonStatistics? {
+                var stats = try await container.statistics(categories: .memoryBalloon).memoryBalloon
+                for _ in 0..<300 where !done(stats) {
+                    try await Task.sleep(for: .milliseconds(100))
+                    stats = try await container.statistics(categories: .memoryBalloon).memoryBalloon
+                }
+                return stats
+            }
+            let idle = try await balloon()
+            guard idle?.targetBytes == 0, idle?.sizeBytes == 0 else {
+                throw IntegrationError.assert(msg: "expected an empty balloon before inflating, got \(String(describing: idle))")
+            }
+
             // Inflating the balloon forces the guest to reclaim the cache, so usage should drop.
             try await vm.setTargetVirtualMachineMemory(size: target)
             var after = before
@@ -740,7 +756,17 @@ extension IntegrationSuite {
                 throw IntegrationError.assert(msg: "memory usage did not drop after inflating the balloon: \(before) -> \(after)")
             }
 
+            // The guest's balloon driver reaches the target and reports what it holds.
+            let inflated = try await balloon { $0?.sizeBytes == configured - target }
+            guard inflated?.targetBytes == configured - target, inflated?.sizeBytes == configured - target else {
+                throw IntegrationError.assert(msg: "unexpected balloon stats after inflating: \(String(describing: inflated))")
+            }
+
             try await vm.setTargetVirtualMachineMemory(size: configured)
+            let deflated = try await balloon { $0?.sizeBytes == 0 }
+            guard deflated?.targetBytes == 0, deflated?.sizeBytes == 0 else {
+                throw IntegrationError.assert(msg: "balloon did not deflate: \(String(describing: deflated))")
+            }
 
             // Sizes outside what the vm can honor are rejected.
             for invalid in [configured + mib, configured / 2 + 1, 0] {

@@ -52,6 +52,7 @@ public nonisolated enum Com_Apple_Containerization_Sandbox_V3_StatCategory: Swif
   case network // = 5
   case memoryEvents // = 6
   case filesystem // = 7
+  case memoryBalloon // = 8
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -68,6 +69,7 @@ public nonisolated enum Com_Apple_Containerization_Sandbox_V3_StatCategory: Swif
     case 5: self = .network
     case 6: self = .memoryEvents
     case 7: self = .filesystem
+    case 8: self = .memoryBalloon
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -82,6 +84,7 @@ public nonisolated enum Com_Apple_Containerization_Sandbox_V3_StatCategory: Swif
     case .network: return 5
     case .memoryEvents: return 6
     case .filesystem: return 7
+    case .memoryBalloon: return 8
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -96,6 +99,7 @@ public nonisolated enum Com_Apple_Containerization_Sandbox_V3_StatCategory: Swif
     .network,
     .memoryEvents,
     .filesystem,
+    .memoryBalloon,
   ]
 
 }
@@ -1613,6 +1617,15 @@ public nonisolated struct Com_Apple_Containerization_Sandbox_V3_ContainerStats: 
   /// Clears the value of `networkProtocols`. Subsequent reads from it will return its default value.
   public mutating func clearNetworkProtocols() {_uniqueStorage()._networkProtocols = nil}
 
+  public var memoryBalloon: Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats {
+    get {_storage._memoryBalloon ?? Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats()}
+    set {_uniqueStorage()._memoryBalloon = newValue}
+  }
+  /// Returns true if `memoryBalloon` has been explicitly set.
+  public var hasMemoryBalloon: Bool {_storage._memoryBalloon != nil}
+  /// Clears the value of `memoryBalloon`. Subsequent reads from it will return its default value.
+  public mutating func clearMemoryBalloon() {_uniqueStorage()._memoryBalloon = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2002,12 +2015,29 @@ public nonisolated struct Com_Apple_Containerization_Sandbox_V3_FilesystemStats:
   public init() {}
 }
 
+/// The guest's virtio memory balloon. It belongs to the VM, so every container
+/// reports the same value. Unset when no virtio_balloon device is bound in the
+/// guest. Part of the memory balloon category.
+public nonisolated struct Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Memory the balloon driver holds: /proc/vmstat nr_balloon_pages (Linux 6.12+),
+  /// else balloon_inflate - balloon_deflate, times the page size.
+  public var sizeBytes: UInt64 = 0
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
 // MARK: - Code below here is support for the SwiftProtobuf runtime.
 
 fileprivate nonisolated let _protobuf_package = "com.apple.containerization.sandbox.v3"
 
 nonisolated extension Com_Apple_Containerization_Sandbox_V3_StatCategory: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STAT_CATEGORY_UNSPECIFIED\0\u{1}STAT_CATEGORY_PROCESS\0\u{1}STAT_CATEGORY_MEMORY\0\u{1}STAT_CATEGORY_CPU\0\u{1}STAT_CATEGORY_BLOCK_IO\0\u{1}STAT_CATEGORY_NETWORK\0\u{1}STAT_CATEGORY_MEMORY_EVENTS\0\u{1}STAT_CATEGORY_FILESYSTEM\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0STAT_CATEGORY_UNSPECIFIED\0\u{1}STAT_CATEGORY_PROCESS\0\u{1}STAT_CATEGORY_MEMORY\0\u{1}STAT_CATEGORY_CPU\0\u{1}STAT_CATEGORY_BLOCK_IO\0\u{1}STAT_CATEGORY_NETWORK\0\u{1}STAT_CATEGORY_MEMORY_EVENTS\0\u{1}STAT_CATEGORY_FILESYSTEM\0\u{1}STAT_CATEGORY_MEMORY_BALLOON\0")
 }
 
 nonisolated extension Com_Apple_Containerization_Sandbox_V3_Stdio: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -4466,7 +4496,7 @@ nonisolated extension Com_Apple_Containerization_Sandbox_V3_ContainerStatisticsR
 
 nonisolated extension Com_Apple_Containerization_Sandbox_V3_ContainerStats: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".ContainerStats"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}container_id\0\u{1}process\0\u{1}memory\0\u{1}cpu\0\u{3}block_io\0\u{1}networks\0\u{3}memory_events\0\u{1}filesystem\0\u{3}network_protocols\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}container_id\0\u{1}process\0\u{1}memory\0\u{1}cpu\0\u{3}block_io\0\u{1}networks\0\u{3}memory_events\0\u{1}filesystem\0\u{3}network_protocols\0\u{3}memory_balloon\0")
 
   fileprivate class _StorageClass {
     var _containerID: String = String()
@@ -4478,6 +4508,7 @@ nonisolated extension Com_Apple_Containerization_Sandbox_V3_ContainerStats: Swif
     var _memoryEvents: Com_Apple_Containerization_Sandbox_V3_MemoryEventStats? = nil
     var _filesystem: [Com_Apple_Containerization_Sandbox_V3_FilesystemStats] = []
     var _networkProtocols: Com_Apple_Containerization_Sandbox_V3_NetworkProtocolStats? = nil
+    var _memoryBalloon: Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -4497,6 +4528,7 @@ nonisolated extension Com_Apple_Containerization_Sandbox_V3_ContainerStats: Swif
       _memoryEvents = source._memoryEvents
       _filesystem = source._filesystem
       _networkProtocols = source._networkProtocols
+      _memoryBalloon = source._memoryBalloon
     }
   }
 
@@ -4524,6 +4556,7 @@ nonisolated extension Com_Apple_Containerization_Sandbox_V3_ContainerStats: Swif
         case 7: try { try decoder.decodeSingularMessageField(value: &_storage._memoryEvents) }()
         case 8: try { try decoder.decodeRepeatedMessageField(value: &_storage._filesystem) }()
         case 9: try { try decoder.decodeSingularMessageField(value: &_storage._networkProtocols) }()
+        case 10: try { try decoder.decodeSingularMessageField(value: &_storage._memoryBalloon) }()
         default: break
         }
       }
@@ -4563,6 +4596,9 @@ nonisolated extension Com_Apple_Containerization_Sandbox_V3_ContainerStats: Swif
       try { if let v = _storage._networkProtocols {
         try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
       } }()
+      try { if let v = _storage._memoryBalloon {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -4581,6 +4617,7 @@ nonisolated extension Com_Apple_Containerization_Sandbox_V3_ContainerStats: Swif
         if _storage._memoryEvents != rhs_storage._memoryEvents {return false}
         if _storage._filesystem != rhs_storage._filesystem {return false}
         if _storage._networkProtocols != rhs_storage._networkProtocols {return false}
+        if _storage._memoryBalloon != rhs_storage._memoryBalloon {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -5226,6 +5263,36 @@ nonisolated extension Com_Apple_Containerization_Sandbox_V3_FilesystemStats: Swi
     if lhs.freeBlocks != rhs.freeBlocks {return false}
     if lhs.inodes != rhs.inodes {return false}
     if lhs.freeInodes != rhs.freeInodes {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".MemoryBalloonStats"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}size_bytes\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.sizeBytes) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.sizeBytes != 0 {
+      try visitor.visitSingularUInt64Field(value: self.sizeBytes, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats, rhs: Com_Apple_Containerization_Sandbox_V3_MemoryBalloonStats) -> Bool {
+    if lhs.sizeBytes != rhs.sizeBytes {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

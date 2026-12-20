@@ -93,6 +93,10 @@ public protocol VirtualMachineInstance: Sendable {
     /// Release virtiofs shares for a container.
     /// - Parameter id: The container ID whose virtiofs shares should be released
     func releaseVirtioFS(id: String) async throws
+
+    /// Memory the host asked the VM's memory balloon to take from the guest, in bytes.
+    /// `nil` if the VM has no balloon. Defaults to `nil`.
+    func memoryBalloonTarget() async -> UInt64?
 }
 
 extension VirtualMachineInstance {
@@ -117,5 +121,8 @@ extension VirtualMachineInstance {
     }
     public func releaseVirtioFS(id: String) async throws {
         // no-op default
+    }
+    public func memoryBalloonTarget() async -> UInt64? {
+        nil
     }
 }
