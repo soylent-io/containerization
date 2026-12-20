@@ -214,7 +214,9 @@ extension Vminitd: VirtualMachineAgent {
                         )
                     } : nil,
                 networkProtocols: categories.contains(.network) && protoStats.hasNetworkProtocols
-                    ? .init(protoStats.networkProtocols) : nil
+                    ? .init(protoStats.networkProtocols) : nil,
+                memoryBalloon: categories.contains(.memoryBalloon) && protoStats.hasMemoryBalloon
+                    ? .init(sizeBytes: protoStats.memoryBalloon.sizeBytes) : nil
             )
         }
     }
@@ -672,6 +674,9 @@ extension StatCategory {
         }
         if contains(.filesystem) {
             categories.append(.filesystem)
+        }
+        if contains(.memoryBalloon) {
+            categories.append(.memoryBalloon)
         }
         return categories
     }

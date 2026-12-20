@@ -229,7 +229,7 @@ public struct ProcNetSnmp: Sendable, Equatable {
 }
 
 extension UInt64 {
-    fileprivate func subtractingClamped(_ other: UInt64) -> UInt64 {
+    func subtractingClamped(_ other: UInt64) -> UInt64 {
         self > other ? self - other : 0
     }
 }

@@ -1564,11 +1564,7 @@ extension LinuxPod {
             return (createdState, ids)
         }
 
-        let stats = try await createdState.vm.withAgent { agent in
-            try await agent.containerStatistics(containerIDs: ids, categories: categories)
-        }
-
-        return stats
+        return try await createdState.vm.containerStatistics(containerIDs: ids, categories: categories)
     }
 
     /// Dial a vsock port in the pod's VM.
