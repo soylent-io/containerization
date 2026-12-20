@@ -623,6 +623,8 @@ struct IntegrationSuite: AsyncParsableCommand {
             Test("pod container hostname defaults to container id", testPodContainerHostnameDefaultsToContainerID),
             Test("pod stop container idempotency", testPodStopContainerIdempotency),
             Test("pod stop idempotency", testPodStopIdempotency),
+            Test("pod restart container", testPodRestartContainer),
+            Test("pod stop container kills its execs", testPodStopContainerKillsItsExecs),
             Test("pod list containers", testPodListContainers),
             Test("pod container statistics", testPodContainerStatistics),
             Test("pod memory events OOM kill", testPodMemoryEventsOOMKill),
@@ -719,6 +721,7 @@ struct IntegrationSuite: AsyncParsableCommand {
                 Test("unix socket into guest long container id", testUnixSocketIntoGuestLongContainerID),
                 Test("unix socket into guest symlink", testUnixSocketIntoGuestSymlink),
                 Test("pod unix socket into guest symlink", testPodUnixSocketIntoGuestSymlink),
+                Test("pod stop container stops its socket relays", testPodStopContainerStopsItsSocketRelays),
 
                 // High-concurrency stdio (exceeds CH's prebound stdio pool size)
                 Test("multiple concurrent processes", testMultipleConcurrentProcesses),

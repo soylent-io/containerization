@@ -383,8 +383,12 @@ extension VZVirtualMachineInstance: VirtualMachineInstance {
         return try await hotplugProvider.hotplug(block, id: id)
     }
 
+    public var supportsHotplug: Bool { hotplugProvider != nil }
+
     public func registerMounts(id: String, rootfs: AttachedFilesystem, additionalMounts: [Mount]) throws {
         guard let hotplugProvider else { return }
+        // Whatever the provider does, the new mounts replace the old.
+        _mounts.withLock { $0[id] = nil }
         try hotplugProvider.registerMounts(id: id, rootfs: rootfs, additionalMounts: additionalMounts)
     }
 
@@ -405,6 +409,11 @@ extension VZVirtualMachineInstance: VirtualMachineInstance {
 }
 
 extension VZVirtualMachineInstance {
+    /// Whether the VM stopped on an error. `state` reports it, like a paused VM, as unknown.
+    var hasFailed: Bool {
+        self.queue.sync { self.vm.state == .error }
+    }
+
     func vzStateToInstanceState() -> VirtualMachineInstanceState {
         self.queue.sync {
             let state: VirtualMachineInstanceState

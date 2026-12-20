@@ -18,6 +18,7 @@ import ContainerizationError
 import ContainerizationExtras
 import ContainerizationOCI
 import Foundation
+import GRPCCore
 import Logging
 import Synchronization
 
@@ -207,6 +208,20 @@ public final class LinuxPod: Sendable {
         var state: ContainerState
         var process: LinuxProcess?
         var fileMountContext: FileMountContext
+        /// The sockets relayed for the container: its configured ones and those added by `relayUnixSocket`.
+        var sockets: [UnixSocketConfiguration]
+        /// Whether the rootfs is mounted in the guest.
+        var rootfsMounted = false
+        /// How far a stop got with the process.
+        var processStage = ProcessStage.running
+
+        enum ProcessStage: Sendable {
+            case running
+            /// Exited, not yet deleted.
+            case exited
+            /// A delete failed: its host side is gone, the guest may still hold the container.
+            case deleteFailed
+        }
 
         enum ContainerState: Sendable {
             case registered
@@ -238,6 +253,9 @@ public final class LinuxPod: Sendable {
         var unifiedVirtiofsMounted: Bool = false
         // Volumes attached at runtime via attachVolume, unmounted at stop().
         var attachedVolumes: [PodVolume] = []
+        // Devices attached at boot, by container ID. Block devices stay attached until the VM
+        // stops, so a container re-added with the same rootfs or block mounts mounts them again.
+        var bootDevices: [String: BootDevices] = [:]
 
         func startedContainerVM(_ containerID: String, _ operation: String) throws -> any VirtualMachineInstance {
             let createdState = try phase.createdState(operation)
@@ -248,6 +266,75 @@ public final class LinuxPod: Sendable {
                 throw ContainerizationError(.invalidState, message: "container \(containerID) must be started to \(operation)")
             }
             return createdState.vm
+        }
+    }
+
+    struct BootDevices: Sendable {
+        /// The rootfs, then the other mounts given to the VM at boot.
+        let mounts: [Mount]
+        /// Their attachments, in the same order.
+        let attachments: [AttachedFilesystem]
+        /// The files of the block mounts as opened at boot, in the same order.
+        let files: [FileIdentity?]
+
+        init(mounts: [Mount], attachments: [AttachedFilesystem]) {
+            self.mounts = mounts
+            self.attachments = attachments
+            self.files = mounts.map { Self.isBlock($0) ? FileIdentity(path: $0.source) : nil }
+        }
+
+        /// The devices attached at boot for `rootfs` and each of `others`, nil where none is.
+        ///
+        /// Only block devices match, each to one mount: a virtiofs share is released, and its
+        /// tag freed, when its container stops. A device matches a mount of the same file it
+        /// opened at boot, not one put at its path since, and with the same read-only mode.
+        func devices(rootfs: Mount, others: [Mount]) -> (rootfs: AttachedFilesystem?, others: [AttachedFilesystem?]) {
+            guard !mounts.isEmpty, mounts.count == attachments.count else {
+                return (nil, others.map { _ in nil })
+            }
+            func matches(_ index: Int, _ mount: Mount) -> Bool {
+                let boot = mounts[index]
+                guard Self.isBlock(boot), Self.isBlock(mount), boot.source == mount.source, boot.type == mount.type,
+                    boot.options.contains("ro") == mount.options.contains("ro"), let file = files[index]
+                else {
+                    return false
+                }
+                return FileIdentity(path: mount.source) == file
+            }
+            var free = Array(mounts.indices.dropFirst())
+            let others = others.map { mount -> AttachedFilesystem? in
+                guard let match = free.firstIndex(where: { matches($0, mount) }) else {
+                    return nil
+                }
+                return attachments[free.remove(at: match)]
+            }
+            return (matches(0, rootfs) ? attachments[0] : nil, others)
+        }
+
+        private static func isBlock(_ mount: Mount) -> Bool {
+            if case .virtioblk = mount.runtimeOptions {
+                return true
+            }
+            return false
+        }
+    }
+
+    /// A file by device and inode, which a new file at the same path doesn't share.
+    struct FileIdentity: Equatable, Sendable {
+        let device: UInt64
+        let inode: UInt64
+
+        /// Identifies the file `path` resolves to, following symlinks.
+        init?(path: String) {
+            let target = URL(filePath: path).resolvingSymlinksInPath().path
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: target),
+                let device = (attributes[.systemNumber] as? NSNumber)?.uint64Value,
+                let inode = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value
+            else {
+                return nil
+            }
+            self.device = device
+            self.inode = inode
         }
     }
 
@@ -496,6 +583,9 @@ public final class LinuxPod: Sendable {
         }
     }
 
+    /// The pod volumes' key in the VM's mounts, apart from the containers' IDs, one of which may be the pod's.
+    private static let podVolumesMountID = "pod-volumes"
+
     static func guestRootfsPath(_ containerID: String) -> String {
         "/run/container/\(containerID)/rootfs"
     }
@@ -530,6 +620,10 @@ extension LinuxPod {
     /// When called before `create()`, the container is registered for setup during VM creation.
     /// When called after `create()`, the container is hotplugged into the running VM.
     /// If the underlying VMM does not support hotplug, an error is thrown.
+    /// An ID in use can be added again once its container is stopped and removed; block devices
+    /// still attached from boot under that ID (the same image, flags and file) are mounted again
+    /// rather than attached twice. Other block mounts, besides the rootfs, are refused with
+    /// `.unsupported` once the pod is created.
     public func addContainer(
         _ id: String,
         rootfs: Mount,
@@ -540,6 +634,9 @@ extension LinuxPod {
                 .invalidArgument,
                 message: "container id length \(id.count) exceeds maximum of \(Self.maxIDLength) characters"
             )
+        }
+        guard id != Self.podVolumesMountID else {
+            throw ContainerizationError(.invalidArgument, message: "container id \(id) is reserved for the pod's volumes")
         }
         try await self.state.withLock { state in
             guard state.containers[id] == nil else {
@@ -583,7 +680,8 @@ extension LinuxPod {
                     seccomp: seccomp,
                     state: .registered,
                     process: nil,
-                    fileMountContext: fileMountContext
+                    fileMountContext: fileMountContext,
+                    sockets: config.sockets
                 )
 
             case .created(let createdState):
@@ -592,9 +690,44 @@ extension LinuxPod {
                 var modifiedRootfs = rootfs
                 modifiedRootfs.options.removeAll(where: { $0 == "ro" })
 
-                let attachment = try await vm.hotplug(modifiedRootfs, id: id)
+                // Filter out shared mounts — those are handled separately as
+                // pod volume bind mounts. Without it here, a container added to an
+                // already-created would add a duplicated mount into the shared VM.
+                let addedMounts = fileMountContext.transformedMounts.filter {
+                    if case .shared = $0.runtimeOptions { return false }
+                    return true
+                }
+                // Only the rootfs is hotplugged as a block device. Those attached at boot stay
+                // attached: mount them again rather than attaching their images twice.
+                let bootDevices = state.bootDevices[id]?.devices(rootfs: modifiedRootfs, others: addedMounts)
+                let nonSharedMounts = try addedMounts.enumerated().map { index, mount -> Mount in
+                    guard case .virtioblk = mount.runtimeOptions else {
+                        return mount
+                    }
+                    guard let attached = bootDevices?.others[index] else {
+                        throw ContainerizationError(
+                            .unsupported,
+                            message: "block device \(mount.source) can't be added to a running pod"
+                        )
+                    }
+                    return .any(type: mount.type, source: attached.source, destination: mount.destination, options: mount.options)
+                }
+
+                let attachment: AttachedFilesystem
+                if let bootRootfs = bootDevices?.rootfs {
+                    // The rest of the add still needs hotplug.
+                    guard vm.supportsHotplug else {
+                        throw ContainerizationError(.unsupported, message: "hotplug not supported")
+                    }
+                    attachment = bootRootfs
+                } else {
+                    attachment = try await vm.hotplug(modifiedRootfs, id: id)
+                }
 
                 var updatedFileMountContext = fileMountContext
+                // The relays this add started; another container's may share a socket's ID.
+                var relayed: [UnixSocketConfiguration] = []
+                var rootfsMounted = false
                 do {
                     let virtioFSMounts = fileMountContext.transformedMounts.filter {
                         if case .virtiofs(_) = $0.runtimeOptions { return true }
@@ -609,14 +742,8 @@ extension LinuxPod {
                         var mount = attachment.to
                         mount.destination = Self.guestRootfsPath(id)
                         try await agent.mount(mount)
+                        rootfsMounted = true
 
-                        // Filter out shared mounts — those are handled separately as
-                        // pod volume bind mounts. Without it here, a container added to an
-                        // already-created would add a duplicated mount into the shared VM.
-                        let nonSharedMounts = fileMountContext.transformedMounts.filter {
-                            if case .shared = $0.runtimeOptions { return false }
-                            return true
-                        }
                         try vm.registerMounts(
                             id: id,
                             rootfs: attachment,
@@ -704,11 +831,11 @@ extension LinuxPod {
                                 relayManager: createdState.relayManager,
                                 agent: agent
                             )
+                            relayed.append(socket)
                         }
 
                         try await agent.close()
                     } catch {
-                        try? await agent.umount(path: Self.guestRootfsPath(id), flags: 0)
                         try? await agent.close()
                         throw error
                     }
@@ -720,12 +847,29 @@ extension LinuxPod {
                         seccomp: seccomp,
                         state: .created,
                         process: nil,
-                        fileMountContext: updatedFileMountContext
+                        fileMountContext: updatedFileMountContext,
+                        sockets: config.sockets,
+                        rootfsMounted: true
                     )
-                } catch {
-                    try? await vm.releaseHotplug(id: id)
-                    try? await vm.releaseVirtioFS(id: id)
-                    throw error
+                } catch let addError {
+                    var failed = PodContainer(
+                        id: id,
+                        rootfs: rootfs,
+                        config: config,
+                        seccomp: seccomp,
+                        state: .errored,
+                        process: nil,
+                        fileMountContext: updatedFileMountContext,
+                        sockets: relayed,
+                        rootfsMounted: rootfsMounted
+                    )
+                    do {
+                        try await Self.teardownContainer(&failed, in: createdState)
+                    } catch {
+                        // Kept, so that stopping or removing it finishes the cleanup.
+                        state.containers[id] = failed
+                    }
+                    throw addError
                 }
 
             case .paused:
@@ -786,7 +930,7 @@ extension LinuxPod {
             }
             let podVolumeMounts = self.config.volumes.map { $0.toMount() }
             if !podVolumeMounts.isEmpty {
-                mountsByID[self.id] = podVolumeMounts
+                mountsByID[Self.podVolumesMountID] = podVolumeMounts
             }
 
             // Capture into an immutable `let` so the value is safely usable
@@ -813,7 +957,7 @@ extension LinuxPod {
             vmConfig.extensions = self.config.extensions
             let creationConfig = StandardVMConfig(configuration: vmConfig)
             let vm = try await self.vmm.create(config: creationConfig)
-            let relayManager = UnixSocketRelayManager(vm: vm)
+            let relayManager = UnixSocketRelayManager(vm: vm, hostPorts: self.hostVsockPorts)
             try await vm.start()
 
             do {
@@ -942,7 +1086,7 @@ extension LinuxPod {
                     }
 
                     // Mount pod-level volumes.
-                    let podVolumeAttachments = vm.mounts[self.id] ?? []
+                    let podVolumeAttachments = vm.mounts[Self.podVolumesMountID] ?? []
                     for (index, volume) in self.config.volumes.enumerated() {
                         guard index < podVolumeAttachments.count else {
                             throw ContainerizationError(
@@ -1035,8 +1179,15 @@ extension LinuxPod {
                 }
 
                 // Transition all containers to created state
-                for id in state.containers.keys {
+                state.bootDevices = [:]
+                for (id, container) in state.containers {
                     state.containers[id]?.state = .created
+                    state.containers[id]?.rootfsMounted = true
+                    // The relays started above.
+                    state.containers[id]?.sockets = container.config.sockets
+                    if let mounts = mountsByID[id], let attachments = vm.mounts[id] {
+                        state.bootDevices[id] = BootDevices(mounts: mounts, attachments: attachments)
+                    }
                 }
 
                 state.phase = .created(.init(vm: vm, relayManager: relayManager))
@@ -1193,9 +1344,30 @@ extension LinuxPod {
                     vm: createdState.vm,
                     logger: self.logger
                 )
-                try await process.start()
+                do {
+                    try await process.start()
+                } catch {
+                    // The guest may have created, or even started, its container before the start failed.
+                    // Deleting it there also unmounts the rootfs, and its relays stop first, so it can't be
+                    // started again: stop and re-add it. One the guest never had, without relays, stays created.
+                    let hadRelays = !container.sockets.isEmpty
+                    do {
+                        if try await Self.deleteGuestContainer(&container, agent: agent, relayManager: createdState.relayManager) {
+                            container.rootfsMounted = false
+                            container.state = .errored
+                        }
+                    } catch {
+                        container.state = .errored
+                    }
+                    if hadRelays {
+                        container.state = .errored
+                    }
+                    state.containers[containerID] = container
+                    throw error
+                }
 
                 container.process = process
+                container.processStage = .running
                 container.state = .started
                 state.containers[containerID] = container
             } catch {
@@ -1207,7 +1379,7 @@ extension LinuxPod {
 
     /// Stop a container from executing.
     public func stopContainer(_ containerID: String) async throws {
-        try await self.state.withLock { state in
+        let process = try await self.state.withLock { state -> LinuxProcess? in
             let createdState = try state.phase.createdState("stopContainer")
 
             guard var container = state.containers[containerID] else {
@@ -1217,73 +1389,393 @@ extension LinuxPod {
                 )
             }
 
-            // Allow stop to be called multiple times
-            if container.state == .stopped {
-                return
-            }
-
-            // Handle containers that were hotplugged but never started
-            if container.state == .created {
-                // Unmount the rootfs before its device goes away.
-                try? await createdState.vm.withAgent { agent in
-                    try await agent.umount(path: Self.guestRootfsPath(containerID), flags: 0)
+            // With the VM gone, nothing is left to kill or unmount.
+            if container.state != .stopped, Self.isGone(createdState.vm) {
+                // The guest side of its relays went with the VM: stop the host side.
+                for socket in container.sockets {
+                    try? await createdState.relayManager.stop(socket: socket)
                 }
-                // Release the hotplug device and virtiofs shares
-                try? await createdState.vm.releaseHotplug(id: containerID)
-                try? await createdState.vm.releaseVirtioFS(id: containerID)
-
+                container.sockets = []
+                // Only its host side is left to release: the guest is gone.
+                await container.process?.releaseHostSide()
                 container.state = .stopped
+                container.process = nil
+                container.processStage = .running
+                container.rootfsMounted = false
                 state.containers[containerID] = container
-                return
+                return nil
             }
 
-            guard container.state == .started, let process = container.process else {
-                throw ContainerizationError(
-                    .invalidState,
-                    message: "container \(containerID) must be in started state to stop"
-                )
-            }
-
-            do {
-                // Check if the vm is even still running
-                if createdState.vm.state == .stopped {
+            switch (container.state, container.process) {
+            case (.stopped, _):
+                // Allow stop to be called multiple times
+                return nil
+            case (.created, nil), (.errored, nil):
+                // Never started, or its stop failed after its process was gone
+                do {
+                    // A failed start may have left its container in the guest, keeping the rootfs busy.
+                    let agent = try await createdState.vm.dialAgent()
+                    do {
+                        if try await Self.deleteGuestContainer(&container, agent: agent, relayManager: createdState.relayManager) {
+                            container.rootfsMounted = false
+                        }
+                        try await agent.close()
+                    } catch {
+                        try? await agent.close()
+                        throw error
+                    }
+                    try await Self.teardownContainer(&container, in: createdState)
                     container.state = .stopped
                     state.containers[containerID] = container
-                    return
+                } catch {
+                    container.state = .errored
+                    state.containers[containerID] = container
+                    throw error
                 }
-
-                try await process.kill(.kill)
-                try await process.wait(timeoutInSeconds: 3)
-
-                try await createdState.vm.withAgent { agent in
-                    // Unmount the rootfs
-                    try await agent.umount(
-                        path: Self.guestRootfsPath(containerID),
-                        flags: 0
-                    )
+                return nil
+            case (.errored, let process?) where container.processStage != .running:
+                // Its process is gone: finish the stop without killing it again.
+                do {
+                    try await Self.finishStop(&container, process: process, in: createdState)
+                    state.containers[containerID] = container
+                } catch {
+                    state.containers[containerID] = container
+                    throw error
                 }
+                return nil
+            case (.started, let process?), (.errored, let process?):
+                // An errored container's process may be alive: kill it again.
+                return process
+            case (.registered, _), (.created, _), (.started, nil):
+                break
+            }
+            throw ContainerizationError(
+                .invalidState,
+                message: "container \(containerID) must be in started state to stop"
+            )
+        }
+        guard let process else {
+            return
+        }
 
-                // Release the hotplug device and virtiofs shares so they can be reused by new containers
-                try await createdState.vm.releaseHotplug(id: containerID)
-                try await createdState.vm.releaseVirtioFS(id: containerID)
-
-                // Clean up the process resources
-                try await process.delete()
-
-                container.process = nil
-                container.state = .stopped
-                state.containers[containerID] = container
-            } catch {
-                // Try to release the hotplug device and virtiofs shares even on error
-                try? await createdState.vm.releaseHotplug(id: containerID)
-                try? await createdState.vm.releaseVirtioFS(id: containerID)
-
-                container.state = .errored
-                container.process = nil
-                state.containers[containerID] = container
-
+        // Outside the lock: a process in uninterruptible sleep would hold up the whole pod.
+        do {
+            try await process.kill(.kill)
+        } catch {
+            // It can't be signalled, e.g. the agent is gone: stopping or removing it again retries.
+            if await self.markErrored(process, of: containerID) {
                 throw error
             }
+            return
+        }
+        do {
+            // SIGKILL takes effect once the process leaves an uninterruptible sleep.
+            _ = try await process.wait(timeoutInSeconds: 10)
+        } catch {
+            // Until the process is gone the container keeps its rootfs in place, so stopping can be retried.
+            if await self.isRunning(process, of: containerID) {
+                throw error
+            }
+            return
+        }
+
+        try await self.state.withLock { state in
+            guard case .created(let createdState) = state.phase, var container = state.containers[containerID],
+                container.process === process
+            else {
+                // Another stop got here first.
+                return
+            }
+            container.processStage = .exited
+            defer { state.containers[containerID] = container }
+            try await Self.finishStop(&container, process: process, in: createdState)
+        }
+    }
+
+    /// Takes a container whose process exited out of the guest and deletes the process. On
+    /// failure the container is errored, and stopping or removing it again picks up from there.
+    private static func finishStop(
+        _ container: inout PodContainer,
+        process: LinuxProcess,
+        in createdState: Phase.CreatedState
+    ) async throws {
+        do {
+            try await teardownContainer(&container, in: createdState)
+            switch container.processStage {
+            case .running, .exited:
+                container.processStage = .deleteFailed
+                try await process.delete()
+            case .deleteFailed:
+                // The process caches its failed delete: ask the guest directly. vminitd keeps
+                // the container until a delete succeeds, so its ID can't be reused before.
+                let id = container.id
+                _ = try await createdState.vm.withAgent { agent in
+                    try await Self.deleteGuestContainer(id, agent: agent)
+                }
+            }
+        } catch {
+            container.state = .errored
+            throw error
+        }
+        container.process = nil
+        container.processStage = .running
+        container.state = .stopped
+    }
+
+    /// Stops the container's relays, which keep its rootfs busy, then kills and deletes it in the
+    /// guest, which unmounts the rootfs; says whether the guest had it.
+    private static func deleteGuestContainer(
+        _ container: inout PodContainer,
+        agent: any VirtualMachineAgent,
+        relayManager: UnixSocketRelayManager
+    ) async throws -> Bool {
+        let relays = Mutex(container.sockets)
+        defer { container.sockets = relays.withLock { $0 } }
+        try await stopRelays(relays, agent: agent, relayManager: relayManager)
+        return try await deleteGuestContainer(container.id, agent: agent)
+    }
+
+    /// Kills and deletes container `id` in the guest, and says whether the guest had it; one it
+    /// doesn't have is deleted already.
+    @discardableResult
+    private static func deleteGuestContainer(_ id: String, agent: any VirtualMachineAgent) async throws -> Bool {
+        // A start whose reply was lost may have left the process running.
+        try? await agent.signalProcess(id: id, containerID: id, signal: SIGKILL)
+        _ = try? await agent.waitProcess(id: id, containerID: id, timeoutInSeconds: 5)
+        do {
+            try await agent.deleteProcess(id: id, containerID: id)
+            return true
+        } catch let error as RPCError where error.code == .notFound {
+            // Deleted already, or never created
+            return false
+        }
+    }
+
+    /// Whether `process` is still the running process of container `containerID`.
+    private func isRunning(_ process: LinuxProcess, of containerID: String) async -> Bool {
+        await self.state.withLock { state in
+            guard case .created = state.phase else {
+                return false
+            }
+            return state.containers[containerID]?.process === process
+        }
+    }
+
+    /// Marks container `containerID` errored if `process` is still its running process, and says whether it was.
+    private func markErrored(_ process: LinuxProcess, of containerID: String) async -> Bool {
+        await self.state.withLock { state in
+            guard case .created = state.phase, var container = state.containers[containerID], container.process === process else {
+                return false
+            }
+            container.state = .errored
+            state.containers[containerID] = container
+            return true
+        }
+    }
+
+    /// Remove a stopped container from the pod, so a container with its ID can be added again.
+    /// A container whose stop failed is stopped again first; if that fails, it stays.
+    public func removeContainer(_ containerID: String) async throws {
+        let stopAgain = await self.state.withLock { state in
+            guard case .created = state.phase else {
+                return false
+            }
+            return state.containers[containerID]?.state == .errored
+        }
+        if stopAgain {
+            // The ID is freed only once its process is deleted and its rootfs is out of the guest.
+            try await self.stopContainer(containerID)
+        }
+        try await self.state.withLock { state in
+            guard let container = state.containers[containerID] else {
+                throw ContainerizationError(
+                    .notFound,
+                    message: "container \(containerID) not found in pod"
+                )
+            }
+            var created = false
+            if case .created = state.phase {
+                created = true
+            }
+            switch container.state {
+            case .registered, .stopped:
+                state.containers.removeValue(forKey: containerID)
+            case .errored where !created:
+                // The VM is gone, and the container's process and devices with it.
+                state.containers.removeValue(forKey: containerID)
+            case .created, .started, .errored:
+                throw ContainerizationError(
+                    .invalidState,
+                    message: "container \(containerID) must be stopped to be removed"
+                )
+            }
+        }
+    }
+
+    /// Stops the container's relays and unmounts its rootfs, then releases its devices once unmounted.
+    private static func teardownContainer(_ container: inout PodContainer, in createdState: Phase.CreatedState) async throws {
+        var firstError: Error?
+        if container.rootfsMounted || !container.sockets.isEmpty {
+            do {
+                try await unmountContainer(
+                    container.id, sockets: &container.sockets, rootfsMounted: &container.rootfsMounted, in: createdState)
+            } catch {
+                firstError = error
+            }
+        }
+        // A device can't go while the guest still has it mounted.
+        if !container.rootfsMounted {
+            do {
+                try await releaseContainerDevices(container.id, vm: createdState.vm)
+            } catch {
+                firstError = firstError ?? error
+            }
+        }
+        if let firstError {
+            throw firstError
+        }
+    }
+
+    /// Stops the container's socket relays, whose guest side keeps its rootfs busy, then unmounts the
+    /// rootfs if `rootfsMounted`, even if a relay failed to stop. `sockets` keeps the relays still to
+    /// stop and `rootfsMounted` turns false once unmounted.
+    private static func unmountContainer(
+        _ containerID: String,
+        sockets: inout [UnixSocketConfiguration],
+        rootfsMounted: inout Bool,
+        in createdState: Phase.CreatedState
+    ) async throws {
+        let vm = createdState.vm
+        // With a device per tag, the guest mounts each at /run/virtiofs/<tag>. Releasing the
+        // container's shares removes the devices of tags no one else uses: unmount those first.
+        let virtiofsTags: Set<String>
+        if vm.virtiofsLayout == .perTag {
+            let mounts = vm.mounts
+            let others = mounts.filter { $0.key != containerID }.values.flatMap { $0 }.filter { $0.type == "virtiofs" }
+            virtiofsTags = Set((mounts[containerID] ?? []).filter { $0.type == "virtiofs" }.map(\.source))
+                .subtracting(others.map(\.source))
+        } else {
+            virtiofsTags = []
+        }
+        let relays = Mutex(sockets)
+        defer { sockets = relays.withLock { $0 } }
+        let relayManager = createdState.relayManager
+        let mounted = rootfsMounted
+        // Recorded as they happen: closing the agent can still fail after the umount.
+        let outcome = Mutex<(unmounted: Bool, error: (any Error)?)>((!mounted, nil))
+        do {
+            try await vm.withAgent { agent in
+                do {
+                    try await Self.stopRelays(relays, agent: agent, relayManager: relayManager)
+                } catch {
+                    outcome.withLock { $0.error = $0.error ?? error }
+                }
+                if mounted {
+                    do {
+                        try await agent.umount(path: Self.guestRootfsPath(containerID), flags: 0)
+                        outcome.withLock { $0.unmounted = true }
+                    } catch let error as RPCError where error.code == .notFound {
+                        // Not mounted, e.g. the reply to an earlier umount was lost.
+                        outcome.withLock { $0.unmounted = true }
+                    } catch {
+                        outcome.withLock { $0.error = $0.error ?? error }
+                    }
+                }
+                // The devices of these tags are released once the rootfs is unmounted, not before.
+                if outcome.withLock({ $0.unmounted }) {
+                    for tag in virtiofsTags {
+                        // Best effort: a hotplugged virtiofs rootfs isn't mounted there.
+                        try? await agent.umount(path: "/run/virtiofs/\(tag)", flags: 0)
+                    }
+                }
+            }
+        } catch {
+            outcome.withLock { $0.error = $0.error ?? error }
+        }
+        let (unmounted, error) = outcome.withLock { $0 }
+        if unmounted {
+            rootfsMounted = false
+        }
+        if let error {
+            throw error
+        }
+    }
+
+    /// Whether `vm` has stopped or crashed. VZ reports a crashed VM, and a paused one, as unknown.
+    private static func isGone(_ vm: any VirtualMachineInstance) -> Bool {
+        switch vm.state {
+        case .stopped, .stopping:
+            return true
+        case .starting, .running:
+            return false
+        case .unknown:
+            #if os(macOS)
+            return (vm as? VZVirtualMachineInstance)?.hasFailed ?? false
+            #else
+            return false
+            #endif
+        }
+    }
+
+    /// Stops the relays of `sockets`, dropping each once stopped. The guest side stops first, so a host
+    /// port goes back to the allocator only once nothing in the guest can dial it.
+    private static func stopRelays(
+        _ sockets: borrowing Mutex<[UnixSocketConfiguration]>,
+        agent: any VirtualMachineAgent,
+        relayManager: UnixSocketRelayManager
+    ) async throws {
+        let pending = sockets.withLock { $0 }
+        guard !pending.isEmpty else {
+            return
+        }
+        guard let relayAgent = agent as? SocketRelayAgent else {
+            throw ContainerizationError(.unsupported, message: "VirtualMachineAgent does not support relaySocket surface")
+        }
+        var firstError: Error?
+        for socket in pending {
+            do {
+                // One the guest failed to close may still hold its socket in the rootfs: it stays
+                // listed, with its host relay and port, for a retry to stop.
+                try await stopGuestRelay(socket, agent: relayAgent)
+            } catch {
+                firstError = firstError ?? error
+                continue
+            }
+            sockets.withLock { $0.removeAll { $0.id == socket.id } }
+            // A host relay that fails to stop keeps its port reserved.
+            try? await relayManager.stop(socket: socket)
+        }
+        if let firstError {
+            throw firstError
+        }
+    }
+
+    /// Stops the guest side of `socket`'s relay. Throws if the guest may still have it running: on
+    /// `internalError` vminitd has dropped the relay but may have failed to close it, and older
+    /// vminitd also answers so for an unknown relay.
+    private static func stopGuestRelay(_ socket: UnixSocketConfiguration, agent: SocketRelayAgent) async throws {
+        do {
+            try await agent.stopSocketRelay(configuration: socket)
+        } catch let error as RPCError where error.code == .notFound {
+            // Never started, or stopped already
+        }
+    }
+
+    /// Releases the container's hotplugged devices and virtiofs shares, both even if one fails.
+    private static func releaseContainerDevices(_ containerID: String, vm: any VirtualMachineInstance) async throws {
+        var firstError: Error?
+        do {
+            try await vm.releaseHotplug(id: containerID)
+        } catch {
+            firstError = error
+        }
+        do {
+            try await vm.releaseVirtioFS(id: containerID)
+        } catch {
+            firstError = firstError ?? error
+        }
+        if let firstError {
+            throw firstError
         }
     }
 
@@ -1383,41 +1875,33 @@ extension LinuxPod {
             let createdState = try state.phase.createdState("stop")
 
             do {
-                try await createdState.relayManager.stopAll()
-
                 // Stop all containers
                 let containerIDs = Array(state.containers.keys)
 
                 for containerID in containerIDs {
-                    // Stop the container inline
-                    guard var container = state.containers[containerID] else {
+                    guard var container = state.containers[containerID], container.state != .stopped else {
                         continue
                     }
-
-                    if container.state == .stopped {
-                        continue
-                    }
-
-                    if let process = container.process, container.state == .started {
-                        if createdState.vm.state != .stopped {
+                    if createdState.vm.state != .stopped {
+                        if let process = container.process, container.state == .started {
                             try? await process.kill(.kill)
                             _ = try? await process.wait(timeoutInSeconds: 3)
-
-                            try? await createdState.vm.withAgent { agent in
-                                try await agent.umount(
-                                    path: Self.guestRootfsPath(containerID),
-                                    flags: 0
-                                )
-                            }
                         }
-
-                        try? await process.delete()
-                        container.process = nil
-                        container.state = .stopped
-
-                        state.containers[containerID] = container
+                        if container.rootfsMounted || !container.sockets.isEmpty {
+                            // The VM takes the devices with it.
+                            try? await Self.unmountContainer(
+                                containerID, sockets: &container.sockets, rootfsMounted: &container.rootfsMounted, in: createdState)
+                        }
                     }
+                    try? await container.process?.delete()
+                    container.process = nil
+                    container.processStage = .running
+                    container.state = .stopped
+                    container.rootfsMounted = false
+                    state.containers[containerID] = container
                 }
+
+                try await createdState.relayManager.stopAll()
 
                 // Unmount pod-level volumes.
                 let podVolumes = self.config.volumes + state.attachedVolumes
@@ -1433,6 +1917,7 @@ extension LinuxPod {
                 }
 
                 try await createdState.vm.stop()
+                state.bootDevices = [:]
                 state.phase = .initialized
             } catch {
                 try? await createdState.vm.stop()
@@ -1746,10 +2231,17 @@ extension LinuxPod {
         try await self.state.withLock { state in
             let createdState = try state.phase.createdState("relayUnixSocket")
 
-            guard let _ = state.containers[containerID] else {
+            guard var container = state.containers[containerID] else {
                 throw ContainerizationError(
                     .notFound,
                     message: "container \(containerID) not found in pod"
+                )
+            }
+            // A stopped container's relays would outlive it.
+            guard container.state == .created || container.state == .started else {
+                throw ContainerizationError(
+                    .invalidState,
+                    message: "container \(containerID) must be created or started to relay a socket"
                 )
             }
 
@@ -1761,6 +2253,8 @@ extension LinuxPod {
                     agent: agent
                 )
             }
+            container.sockets.append(socket)
+            state.containers[containerID] = container
         }
     }
 
@@ -1784,8 +2278,7 @@ extension LinuxPod {
 
         let port: UInt32
         if socket.direction == .into {
-            // Held for the lifetime of the relay, so it is deliberately never
-            // released — the relay manager outlives this call.
+            // Held for the lifetime of the relay: the relay manager releases it.
             port = self.hostVsockPorts.allocate()
             socket.destination = URL(filePath: Self.guestSocketStagingPath(socket.id))
         } else {
@@ -1794,6 +2287,14 @@ extension LinuxPod {
         }
 
         try await relayManager.start(port: port, socket: socket)
-        try await relayAgent.relaySocket(port: port, configuration: socket)
+        do {
+            try await relayAgent.relaySocket(port: port, configuration: socket)
+        } catch {
+            // The guest may have started its side before the call failed: the port goes back only once
+            // that is known gone.
+            let gone = (try? await Self.stopGuestRelay(socket, agent: relayAgent)) != nil
+            try? await relayManager.stop(socket: socket, releasingPort: gone)
+            throw error
+        }
     }
 }

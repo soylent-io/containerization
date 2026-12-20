@@ -1969,6 +1969,238 @@ extension IntegrationSuite {
         }
     }
 
+    func testPodStopContainerStopsItsSocketRelays() async throws {
+        let id = "test-pod-stop-container-socket-relays"
+
+        let bs = try await bootstrap(id)
+        let hostSocket = FileManager.default.uniqueTemporaryDirectory(create: true).appendingPathComponent("out.sock")
+        let hostListener = try createPodHostUnixSocket()
+
+        let pod = try LinuxPod(id, vmm: bs.vmm, vm: .default) { config in
+            config.bootLog = bs.bootLog
+            #if os(macOS)
+            config.extensions.append(VZVirtioFSHotplug())
+            #endif
+        }
+        let outOf = UnixSocketConfiguration(source: URL(filePath: "/tmp/out.sock"), destination: hostSocket, direction: .outOf)
+        try await addSleepingContainer(pod, "container1", from: bs.rootfs, testID: id) { config in
+            // The guest side of the relay into the container would keep its rootfs busy.
+            config.sockets = [
+                outOf,
+                UnixSocketConfiguration(source: URL(filePath: hostListener), destination: URL(filePath: "/run/in.sock"), direction: .into),
+            ]
+        }
+        try await addSleepingContainer(pod, "container2", from: bs.rootfs, testID: id)
+
+        do {
+            try await pod.create()
+            try await pod.startContainer("container1")
+            try await pod.startContainer("container2")
+            guard FileManager.default.fileExists(atPath: hostSocket.path) else {
+                throw IntegrationError.assert(msg: "expected the relay's host socket at \(hostSocket.path)")
+            }
+
+            // An add that fails on a socket ID in use leaves that socket's relay alone.
+            do {
+                try await addSleepingContainer(pod, "container3", from: bs.rootfs, testID: id) { config in
+                    config.sockets = [outOf]
+                }
+                throw IntegrationError.assert(msg: "adding a container relaying a socket in use should fail")
+            } catch let error as ContainerizationError where error.code == .invalidState {}
+            guard FileManager.default.fileExists(atPath: hostSocket.path) else {
+                throw IntegrationError.assert(msg: "a failed add should leave container1's relay in place")
+            }
+
+            try await pod.stopContainer("container1")
+            guard !FileManager.default.fileExists(atPath: hostSocket.path) else {
+                throw IntegrationError.assert(msg: "stopping container1 should remove its relay's host socket")
+            }
+            try await expectPodContainerRuns(pod, "container2")
+
+            // A pod created again starts its containers' relays again, and stops them with each container.
+            try await pod.stop()
+            try await pod.create()
+            guard FileManager.default.fileExists(atPath: hostSocket.path) else {
+                throw IntegrationError.assert(msg: "creating the pod again should relay container1's socket again")
+            }
+            try await pod.stopContainer("container1")
+            guard !FileManager.default.fileExists(atPath: hostSocket.path) else {
+                throw IntegrationError.assert(msg: "stopping container1 again should remove its relay's host socket")
+            }
+            try await pod.removeContainer("container1")
+            try await addSleepingContainer(pod, "container1", from: bs.rootfs, testID: id) { config in
+                config.sockets = [outOf]
+            }
+            guard FileManager.default.fileExists(atPath: hostSocket.path) else {
+                throw IntegrationError.assert(msg: "re-adding container1 should relay its socket again")
+            }
+
+            try await pod.stop()
+        } catch {
+            try? await pod.stop()
+            throw error
+        }
+    }
+
+    /// In a shared PID namespace, killing a container's init leaves its execs: stopping it kills them
+    /// too, or they keep its rootfs busy.
+    func testPodStopContainerKillsItsExecs() async throws {
+        let id = "test-pod-stop-container-kills-execs"
+
+        let bs = try await bootstrap(id)
+        let pod = try LinuxPod(id, vmm: bs.vmm, vm: .default) { config in
+            config.bootLog = bs.bootLog
+            config.shareProcessNamespace = true
+        }
+        try await addSleepingContainer(pod, "container1", from: bs.rootfs, testID: id)
+        try await addSleepingContainer(pod, "container2", from: bs.rootfs, testID: id)
+
+        do {
+            try await pod.create()
+            try await pod.startContainer("container1")
+            try await pod.startContainer("container2")
+            let exec = try await pod.execInContainer("container1", processID: "exec1") { config in
+                config.arguments = ["/bin/sh", "-c", "sleep 300 & sleep 300"]
+            }
+            try await exec.start()
+
+            // Fails with the rootfs busy if the exec outlives the init.
+            try await pod.stopContainer("container1")
+            try? await exec.delete()
+            try await pod.removeContainer("container1")
+            try await expectPodContainerRuns(pod, "container2")
+            try await pod.stop()
+        } catch {
+            try? await pod.stop()
+            throw error
+        }
+    }
+
+    func testPodRestartContainer() async throws {
+        let id = "test-pod-restart-container"
+
+        let bs = try await bootstrap(id)
+        let pod = try LinuxPod(id, vmm: bs.vmm, vm: .default) { config in
+            config.bootLog = bs.bootLog
+            #if os(macOS)
+            config.extensions.append(VZVirtioFSHotplug())
+            #endif
+            // Registered apart from the container named after the pod.
+            config.volumes = [.init(name: "shared", source: .tmpfs(), format: "tmpfs")]
+        }
+        // The container named after the pod is attached at boot, like a pod's first container.
+        let rootfs = try cloneRootfs(bs.rootfs, testID: id, containerID: id)
+        let dataImage = Self.testDir.appending(component: "\(id)-data.ext4")
+        try? FileManager.default.removeItem(at: dataImage)
+        try EXT4.Formatter(FilePath(dataImage.absolutePath()), minDiskSize: 64.mib()).close()
+        let data = Containerization.Mount.block(format: "ext4", source: dataImage.absolutePath(), destination: "/data")
+        try await pod.addContainer(id, rootfs: rootfs) { config in
+            config.process.arguments = ["sleep", "100"]
+            config.mounts += [.sharedMount(name: "shared", destination: "/shared"), data]
+        }
+        try await addSleepingContainer(pod, "container2", from: bs.rootfs, testID: id)
+        // Never started: removable after the pod stops.
+        try await addSleepingContainer(pod, "container3", from: bs.rootfs, testID: id)
+
+        do {
+            try await pod.create()
+            try await pod.startContainer(id)
+            try await pod.startContainer("container2")
+            let bootSources = try await pod.withVirtualMachineInstance { $0.mounts[id]?.map(\.source) }
+
+            do {
+                try await pod.removeContainer(id)
+                throw IntegrationError.assert(msg: "removing a running container should fail")
+            } catch let error as ContainerizationError where error.code == .invalidState {}
+
+            // A block mount not attached at boot can't be added to the running pod.
+            let extraImage = Self.testDir.appending(component: "\(id)-extra.ext4")
+            try? FileManager.default.removeItem(at: extraImage)
+            try EXT4.Formatter(FilePath(extraImage.absolutePath()), minDiskSize: 64.mib()).close()
+            do {
+                try await addSleepingContainer(pod, "container4", from: bs.rootfs, testID: id) { config in
+                    config.mounts.append(.block(format: "ext4", source: extraImage.absolutePath(), destination: "/extra"))
+                }
+                throw IntegrationError.assert(msg: "adding a block mount to a running pod should fail")
+            } catch let error as ContainerizationError where error.code == .unsupported {}
+            guard await !pod.listContainers().contains("container4") else {
+                throw IntegrationError.assert(msg: "a failed add should leave no container")
+            }
+
+            // Restart the boot-time container twice while container2 keeps the VM running:
+            // the second round removes a container that was itself re-added.
+            for round in 1...2 {
+                try await pod.stopContainer(id)
+                do {
+                    let socket = UnixSocketConfiguration(
+                        source: URL(filePath: "/tmp/late.sock"),
+                        destination: FileManager.default.uniqueTemporaryDirectory(create: true).appendingPathComponent("late.sock"),
+                        direction: .outOf
+                    )
+                    try await pod.relayUnixSocket(id, socket: socket)
+                    throw IntegrationError.assert(msg: "relaying a socket for a stopped container should fail")
+                } catch let error as ContainerizationError where error.code == .invalidState {}
+                try await pod.removeContainer(id)
+                let remaining = Set(await pod.listContainers())
+                guard remaining == ["container2", "container3"] else {
+                    throw IntegrationError.assert(msg: "round \(round): expected container2 and container3, got \(remaining)")
+                }
+
+                let buffer = BufferWriter()
+                try await pod.addContainer(id, rootfs: rootfs) { config in
+                    config.process.arguments = ["/bin/sh", "-c", "echo round \(round) | tee /shared/round >/data/round && cat /data/round"]
+                    config.process.stdout = buffer
+                    config.mounts += [.sharedMount(name: "shared", destination: "/shared"), data]
+                }
+                try await pod.startContainer(id)
+                let status = try await pod.waitContainer(id)
+                let output = String(data: buffer.data, encoding: .utf8) ?? ""
+                guard status.exitCode == 0, output == "round \(round)\n" else {
+                    throw IntegrationError.assert(msg: "round \(round): status \(status), output \(output)")
+                }
+                // The devices attached at boot are mounted again, not attached a second time.
+                let sources = try await pod.withVirtualMachineInstance { $0.mounts[id]?.map(\.source) }
+                guard sources == bootSources else {
+                    throw IntegrationError.assert(msg: "round \(round): mounts \(sources ?? []), at boot \(bootSources ?? [])")
+                }
+                try await expectPodContainerRuns(pod, "container2")
+            }
+
+            try await pod.stop()
+            try await pod.removeContainer("container3")
+        } catch {
+            try? await pod.stop()
+            throw error
+        }
+    }
+
+    /// Adds a container that sleeps, on its own copy of the test's rootfs.
+    private func addSleepingContainer(
+        _ pod: LinuxPod,
+        _ containerID: String,
+        from rootfs: Containerization.Mount,
+        testID: String,
+        configuration: @Sendable @escaping (inout LinuxPod.ContainerConfiguration) throws -> Void = { _ in }
+    ) async throws {
+        try await pod.addContainer(containerID, rootfs: try cloneRootfs(rootfs, testID: testID, containerID: containerID)) { config in
+            config.process.arguments = ["sleep", "100"]
+            try configuration(&config)
+        }
+    }
+
+    /// Fails unless an exec in `containerID` runs, i.e. the container and the pod's VM are up.
+    private func expectPodContainerRuns(_ pod: LinuxPod, _ containerID: String) async throws {
+        let exec = try await pod.execInContainer(containerID, processID: "probe-\(UUID().uuidString)") { config in
+            config.arguments = ["true"]
+        }
+        try await exec.start()
+        let status = try await exec.wait()
+        try await exec.delete()
+        guard status.exitCode == 0 else {
+            throw IntegrationError.assert(msg: "exec in \(containerID) failed with status \(status)")
+        }
+    }
+
     private func createPodHostUnixSocket() throws -> String {
         let dir = FileManager.default.uniqueTemporaryDirectory(create: true)
         let socketPath = dir.appendingPathComponent("test.sock").path

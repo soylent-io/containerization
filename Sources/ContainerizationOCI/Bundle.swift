@@ -119,6 +119,10 @@ public struct Bundle: Sendable {
         #endif
         // removeItem is recursive so should blow away the rootfs dir inside as well.
         let fm = FileManager.default
+        guard fm.fileExists(atPath: self.path.path) else {
+            // Removed by an earlier delete: a retry still succeeds.
+            return
+        }
         try fm.removeItem(at: self.path)
     }
 

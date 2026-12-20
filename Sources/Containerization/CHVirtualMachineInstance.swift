@@ -476,6 +476,8 @@ extension CHVirtualMachineInstance: VirtualMachineInstance {
         logger?.debug("vsock stdio pool prebound \(pool.count) ports starting at \(Self.stdioPoolBase)")
     }
 
+    public var supportsHotplug: Bool { true }
+
     public func hotplug(_ block: Mount, id: String) async throws -> AttachedFilesystem {
         try await hotplug.hotplug(block, id: id)
     }

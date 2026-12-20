@@ -367,6 +367,102 @@ struct LinuxContainerTests {
         try await pod.stop()
     }
 
+    /// A removed container's ID can be added again; removing an unknown one fails.
+    @Test func podRemoveContainerFreesItsID() async throws {
+        let pod = try LinuxPod("pod-remove-container", vmm: UnusableVMM()) { _ in }
+        try await pod.addContainer("c1", rootfs: Self.testRootfs) { _ in }
+        await #expect(throws: ContainerizationError.self) {
+            try await pod.addContainer("c1", rootfs: Self.testRootfs) { _ in }
+        }
+
+        try await pod.removeContainer("c1")
+        #expect(await pod.listContainers().isEmpty)
+        try await pod.addContainer("c1", rootfs: Self.testRootfs) { _ in }
+        #expect(await pod.listContainers() == ["c1"])
+
+        await #expect {
+            try await pod.removeContainer("missing")
+        } throws: { error in
+            (error as? ContainerizationError)?.code == .notFound
+        }
+        // The pod's volumes are registered under this ID.
+        await #expect {
+            try await pod.addContainer("pod-volumes", rootfs: Self.testRootfs) { _ in }
+        } throws: { error in
+            (error as? ContainerizationError)?.code == .invalidArgument
+        }
+    }
+
+    /// Each block mount gets its own boot device, of the same file and read-only mode; virtiofs never matches.
+    @Test func podBootDevicesMatchBlockMountsOnce() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func image(_ name: String) throws -> String {
+            let path = dir.appendingPathComponent(name).path
+            try Data([0]).write(to: URL(filePath: path))
+            return path
+        }
+
+        let rootfs = Mount.block(format: "ext4", source: try image("rootfs.ext4"), destination: "/")
+        let data = Mount.block(format: "ext4", source: try image("data.ext4"), destination: "/data")
+        let readOnly = Mount.block(format: "ext4", source: data.source, destination: "/ro", options: ["ro"])
+        let share = Mount.share(source: dir.path, destination: "/shared")
+        func attached(_ source: String) -> AttachedFilesystem {
+            AttachedFilesystem(type: "ext4", source: source, destination: "", options: [])
+        }
+        let boot = LinuxPod.BootDevices(
+            mounts: [rootfs, data, share, data, readOnly],
+            attachments: [attached("/dev/vda"), attached("/dev/vdb"), attached("share"), attached("/dev/vdc"), attached("/dev/vdd")]
+        )
+
+        let devices = boot.devices(rootfs: rootfs, others: [data, data, data, readOnly, share])
+        #expect(devices.rootfs?.source == "/dev/vda")
+        #expect(devices.others.map { $0?.source } == ["/dev/vdb", "/dev/vdc", nil, "/dev/vdd", nil])
+
+        // Attached writable at boot: not for a read-only mount.
+        let writableOnly = LinuxPod.BootDevices(mounts: [rootfs, data], attachments: [attached("/dev/vda"), attached("/dev/vdb")])
+        #expect(writableOnly.devices(rootfs: rootfs, others: [readOnly]).others.map { $0?.source } == [nil])
+        // A virtiofs rootfs is shared again.
+        let shared = LinuxPod.BootDevices(mounts: [share], attachments: [attached("share")])
+        #expect(shared.devices(rootfs: share, others: []).rootfs == nil)
+
+        // A new image at a boot device's path isn't what the device holds.
+        // Made while the old one exists, so they can't share an inode.
+        for path in [rootfs.source, data.source] {
+            let new = URL(filePath: try image(UUID().uuidString))
+            _ = try FileManager.default.replaceItemAt(URL(filePath: path), withItemAt: new)
+        }
+        let replaced = boot.devices(rootfs: rootfs, others: [data])
+        #expect(replaced.rootfs == nil)
+        #expect(replaced.others.map { $0?.source } == [nil])
+    }
+
+    /// A boot device mounted through a symlink matches the file the link points to, not the link.
+    @Test func podBootDevicesFollowSymlinks() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let first = dir.appendingPathComponent("first.ext4")
+        let second = dir.appendingPathComponent("second.ext4")
+        try Data([0]).write(to: first)
+        try Data([0]).write(to: second)
+        let link = dir.appendingPathComponent("data.ext4")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: first)
+
+        let data = Mount.block(format: "ext4", source: link.path, destination: "/data")
+        let rootfs = Mount.share(source: dir.path, destination: "/")
+        let boot = LinuxPod.BootDevices(
+            mounts: [rootfs, data],
+            attachments: ["share", "/dev/vda"].map { AttachedFilesystem(type: "ext4", source: $0, destination: "", options: []) }
+        )
+        #expect(boot.devices(rootfs: rootfs, others: [data]).others.map { $0?.source } == ["/dev/vda"])
+
+        // The link itself is unchanged.
+        _ = try FileManager.default.replaceItemAt(first, withItemAt: second)
+        #expect(boot.devices(rootfs: rootfs, others: [data]).others.map { $0?.source } == [nil])
+    }
+
     /// A container's own profile carries the same rule as the pod's, and is
     /// checked when the container is added rather than when the VM boots.
     @Test func podContainerSeccompOverrideIsValidatedAtAdd() async throws {

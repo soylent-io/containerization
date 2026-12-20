@@ -260,6 +260,9 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
         do {
             let proxy = try await state.remove(proxy: request.id)
             try await proxy.close()
+        } catch let err as ContainerizationError where err.code == .notFound {
+            // The host tells an unknown relay from one that failed to close.
+            throw err.toRPCError(operation: "stopVsockProxy")
         } catch {
             log.error(
                 "stopVsockProxy",
@@ -947,24 +950,24 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
             ])
 
         #if os(Linux)
-        // Best effort EBUSY handle.
-        for _ in 0...50 {
-            let result = unsafe _umount(request.path, request.flags)
-            if result == -1 {
-                if errno == EBUSY {
-                    try await Task.sleep(for: .milliseconds(10))
-                    continue
-                }
-                let error = swiftErrno("umount")
-
-                log.error(
-                    "umount",
-                    metadata: [
-                        "error": "\(error)"
-                    ])
-                throw RPCError(code: .invalidArgument, message: "umount", cause: error)
+        // Retry EBUSY for a while; a path still busy after that fails the umount.
+        var retries = 50
+        while unsafe _umount(request.path, request.flags) == -1 {
+            if errno == EBUSY && retries > 0 {
+                retries -= 1
+                try await Task.sleep(for: .milliseconds(10))
+                continue
             }
-            break
+            let notMounted = errno == EINVAL || errno == ENOENT
+            let error = swiftErrno("umount")
+
+            log.error(
+                "umount",
+                metadata: [
+                    "error": "\(error)"
+                ])
+            // The host tells a path that isn't mounted from a failed umount.
+            throw RPCError(code: notMounted ? .notFound : .invalidArgument, message: "umount", cause: error)
         }
         return .init()
         #else
@@ -1199,7 +1202,12 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
 
             // Are we trying to delete the container itself?
             if request.id == request.containerID {
-                try await ctr.delete()
+                do {
+                    try await ctr.delete()
+                } catch let err as ContainerizationError where err.code == .notFound {
+                    // notFound answers only for an unknown container: the host reads it as deleted.
+                    throw ContainerizationError(.internalError, message: "failed to delete container \(request.id)", cause: err)
+                }
                 try await state.remove(container: request.id)
             } else {
                 // Or just a single exec.

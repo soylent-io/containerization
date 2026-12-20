@@ -157,8 +157,9 @@ final class CHHotplugProvider: HotplugProvider {
         for mount in additionalMounts {
             attached.append(try AttachedFilesystem(mount: mount, allocator: allocator))
         }
+        // Replaces what a removed container of the same ID left, such as its rootfs from boot.
         _mounts.withLock {
-            $0[id, default: []].append(contentsOf: attached)
+            $0[id] = attached
         }
     }
 
