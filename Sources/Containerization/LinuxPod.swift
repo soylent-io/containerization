@@ -1503,19 +1503,19 @@ extension LinuxPod {
         }
     }
 
-    /// Get statistics for containers in the pod.
-    public func statistics(containerIDs: [String]? = nil, categories: StatCategory = .all) async throws -> [ContainerStatistics] {
-        let (createdState, ids) = try await self.state.withLock { state in
-            let createdState = try state.phase.createdState("statistics")
-            let ids = containerIDs ?? Array(state.containers.keys)
-            return (createdState, ids)
+    /// Get statistics for containers in the pod. Throws `.timeout` if that takes longer than `timeout`,
+    /// because the guest doesn't answer or another operation is in progress.
+    public func statistics(
+        containerIDs: [String]? = nil,
+        categories: StatCategory = .all,
+        timeout: Duration = .seconds(5)
+    ) async throws -> [ContainerStatistics] {
+        try await containerStatistics(categories: categories, timeout: timeout) {
+            try await self.state.withLock { state in
+                let createdState = try state.phase.createdState("statistics")
+                return (createdState.vm, containerIDs ?? Array(state.containers.keys))
+            }
         }
-
-        let stats = try await createdState.vm.withAgent { agent in
-            try await agent.containerStatistics(containerIDs: ids, categories: categories)
-        }
-
-        return stats
     }
 
     /// Dial a vsock port in the pod's VM.

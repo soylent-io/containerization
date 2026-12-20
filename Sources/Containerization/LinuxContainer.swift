@@ -1269,24 +1269,20 @@ extension LinuxContainer {
         }
     }
 
-    /// Get statistics for the container.
-    public func statistics(categories: StatCategory = .all) async throws -> ContainerStatistics {
-        try await self.state.withLock {
-            let state = try $0.startedState("statistics")
-
-            let stats = try await state.vm.withAgent { agent in
-                let allStats = try await agent.containerStatistics(containerIDs: [self.id], categories: categories)
-                guard let containerStats = allStats.first else {
-                    throw ContainerizationError(
-                        .notFound,
-                        message: "statistics for container \(self.id) not found"
-                    )
-                }
-                return containerStats
-            }
-
-            return stats
+    /// Get statistics for the container. Throws `.timeout` if that takes longer than `timeout`,
+    /// because the guest doesn't answer or another operation is in progress. Fails if the container is stopped meanwhile.
+    public func statistics(categories: StatCategory = .all, timeout: Duration = .seconds(5)) async throws -> ContainerStatistics {
+        let allStats = try await containerStatistics(categories: categories, timeout: timeout) {
+            let vm = try await self.state.withLock { try $0.startedState("statistics").vm }
+            return (vm, [self.id])
         }
+        guard let stats = allStats.first else {
+            throw ContainerizationError(
+                .notFound,
+                message: "statistics for container \(self.id) not found"
+            )
+        }
+        return stats
     }
 
     // Perform filesystem operations in the container.
@@ -1633,6 +1629,28 @@ extension VirtualMachineInstance {
             try? await agent.close()
             throw error
         }
+    }
+}
+
+/// The guest's statistics for the containers that `target` names. Throws `.timeout` if they take longer than
+/// `timeout`, which includes `target`: it may wait for another operation, such as one the guest doesn't answer.
+func containerStatistics(
+    categories: StatCategory,
+    timeout: Duration,
+    of target: @escaping @Sendable () async throws -> (vm: any VirtualMachineInstance, containerIDs: [String])
+) async throws -> [ContainerStatistics] {
+    let start = ContinuousClock.now
+    do {
+        return try await Timeout.abandon(after: timeout) {
+            let (vm, containerIDs) = try await target()
+            // Don't bother the guest if the caller gave up meanwhile.
+            try Task.checkCancellation()
+            return try await vm.withAgent { agent in
+                try await agent.containerStatistics(containerIDs: containerIDs, categories: categories)
+            }
+        }
+    } catch is CancellationError where !Task.isCancelled && ContinuousClock.now - start >= timeout {
+        throw ContainerizationError(.timeout, message: "no statistics within \(timeout): the guest doesn't answer, or another operation is in progress")
     }
 }
 
