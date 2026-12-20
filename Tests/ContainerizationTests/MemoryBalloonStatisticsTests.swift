@@ -27,7 +27,7 @@ struct MemoryBalloonStatisticsTests {
         -> ContainerStatistics.MemoryBalloonStatistics?
     {
         let vm = BalloonVirtualMachineInstance(guest: guest, target: target)
-        return try await vm.containerStatistics(containerIDs: ["c"], categories: categories).first?.memoryBalloon
+        return try await vm.containerStatistics(containerIDs: ["c"], categories: categories, timeout: .seconds(5)).first?.memoryBalloon
     }
 
     @Test func addsTargetToGuestSize() async throws {
@@ -47,6 +47,17 @@ struct MemoryBalloonStatisticsTests {
         #expect(try await statistics(guest: nil, target: 200, categories: .memory) == nil)
     }
 
+    @Test func timesOutWhenGuestHangs() async throws {
+        let vm = BalloonVirtualMachineInstance(guest: nil, target: nil, hang: true)
+        let start = ContinuousClock.now
+        await #expect {
+            try await vm.containerStatistics(containerIDs: ["c"], categories: .all, timeout: .milliseconds(100))
+        } throws: { error in
+            (error as? ContainerizationError)?.code == .timeout
+        }
+        #expect(ContinuousClock.now - start < .seconds(60))
+    }
+
     @Test func balloonCategoryIsRequested() {
         #expect(StatCategory.all.contains(.memoryBalloon))
         #expect(StatCategory.memoryBalloon.toProtoCategories() == [.memoryBalloon])
@@ -58,17 +69,19 @@ private final class BalloonVirtualMachineInstance: VirtualMachineInstance {
 
     let guest: ContainerStatistics.MemoryBalloonStatistics?
     let target: UInt64?
+    let hang: Bool
 
-    init(guest: ContainerStatistics.MemoryBalloonStatistics?, target: UInt64?) {
+    init(guest: ContainerStatistics.MemoryBalloonStatistics?, target: UInt64?, hang: Bool = false) {
         self.guest = guest
         self.target = target
+        self.hang = hang
     }
 
     var state: VirtualMachineInstanceState { .running }
     var mounts: [String: [AttachedFilesystem]] { [:] }
 
     func memoryBalloonTarget() async -> UInt64? { target }
-    func dialAgent() async throws -> BalloonVirtualMachineAgent { BalloonVirtualMachineAgent(guest: guest) }
+    func dialAgent() async throws -> BalloonVirtualMachineAgent { BalloonVirtualMachineAgent(guest: guest, hang: hang) }
     func dial(_ port: UInt32) async throws -> FileHandle {
         throw ContainerizationError(.unsupported, message: "dial")
     }
@@ -80,15 +93,23 @@ private final class BalloonVirtualMachineInstance: VirtualMachineInstance {
 }
 
 /// Reports `guest` as the balloon, as vminitd does when the memory balloon category is requested.
+/// With `hang`, doesn't answer for five minutes and ignores cancellation, like a starved guest.
 private final class BalloonVirtualMachineAgent: VirtualMachineAgent {
     let guest: ContainerStatistics.MemoryBalloonStatistics?
+    let hang: Bool
 
-    init(guest: ContainerStatistics.MemoryBalloonStatistics?) {
+    init(guest: ContainerStatistics.MemoryBalloonStatistics?, hang: Bool) {
         self.guest = guest
+        self.hang = hang
     }
 
     func containerStatistics(containerIDs: [String], categories: StatCategory) async throws -> [ContainerStatistics] {
-        containerIDs.map { ContainerStatistics(id: $0, memoryBalloon: categories.contains(.memoryBalloon) ? guest : nil) }
+        if hang {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global().asyncAfter(deadline: .now() + 300) { continuation.resume() }
+            }
+        }
+        return containerIDs.map { ContainerStatistics(id: $0, memoryBalloon: categories.contains(.memoryBalloon) ? guest : nil) }
     }
 
     func createProcess(

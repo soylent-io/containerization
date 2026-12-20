@@ -64,4 +64,36 @@ public struct Timeout {
             return result
         }
     }
+
+    /// Performs `operation` and throws a `CancellationError` if it doesn't finish within `duration`.
+    ///
+    /// Unlike `run`, this returns at the deadline even if `operation` ignores cancellation: the
+    /// operation is cancelled and left to finish in the background.
+    public static func abandon<T: Sendable>(
+        after duration: Duration,
+        operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        let (results, continuation) = AsyncThrowingStream<T, any Error>.makeStream()
+        let work = Task {
+            do {
+                continuation.yield(try await operation())
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        let timer = Task {
+            try await Task.sleep(for: duration)
+            continuation.finish(throwing: CancellationError())
+        }
+        defer {
+            work.cancel()
+            timer.cancel()
+        }
+        for try await result in results {
+            return result
+        }
+        // The caller was cancelled.
+        throw CancellationError()
+    }
 }

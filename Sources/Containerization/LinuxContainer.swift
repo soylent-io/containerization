@@ -1303,20 +1303,19 @@ extension LinuxContainer {
         }
     }
 
-    /// Get statistics for the container.
-    public func statistics(categories: StatCategory = .all) async throws -> ContainerStatistics {
-        try await self.state.withLock {
-            let state = try $0.startedState("statistics")
-
-            let allStats = try await state.vm.containerStatistics(containerIDs: [self.id], categories: categories)
-            guard let stats = allStats.first else {
-                throw ContainerizationError(
-                    .notFound,
-                    message: "statistics for container \(self.id) not found"
-                )
-            }
-            return stats
+    /// Get statistics for the container. Throws `.timeout` if the guest doesn't answer within `timeout`.
+    public func statistics(categories: StatCategory = .all, timeout: Duration = .seconds(5)) async throws -> ContainerStatistics {
+        let vm = try await self.state.withLock {
+            try $0.startedState("statistics").vm
         }
+        let allStats = try await vm.containerStatistics(containerIDs: [self.id], categories: categories, timeout: timeout)
+        guard let stats = allStats.first else {
+            throw ContainerizationError(
+                .notFound,
+                message: "statistics for container \(self.id) not found"
+            )
+        }
+        return stats
     }
 
     // Perform filesystem operations in the container.
@@ -1421,9 +1420,17 @@ extension VirtualMachineInstance {
     }
 
     /// The guest's statistics for `containerIDs`, plus the balloon target the host set.
-    func containerStatistics(containerIDs: [String], categories: StatCategory) async throws -> [ContainerStatistics] {
-        var stats = try await withAgent { agent in
-            try await agent.containerStatistics(containerIDs: containerIDs, categories: categories)
+    /// Throws `.timeout` if the guest doesn't answer within `timeout`.
+    func containerStatistics(containerIDs: [String], categories: StatCategory, timeout: Duration) async throws -> [ContainerStatistics] {
+        var stats: [ContainerStatistics]
+        do {
+            stats = try await Timeout.abandon(after: timeout) {
+                try await self.withAgent { agent in
+                    try await agent.containerStatistics(containerIDs: containerIDs, categories: categories)
+                }
+            }
+        } catch is CancellationError where !Task.isCancelled {
+            throw ContainerizationError(.timeout, message: "guest did not report statistics within \(timeout)")
         }
         if categories.contains(.memoryBalloon), let target = await memoryBalloonTarget() {
             for i in stats.indices {

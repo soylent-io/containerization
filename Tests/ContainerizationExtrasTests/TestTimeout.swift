@@ -54,4 +54,33 @@ final class TestTimeoutType {
                 })
         }
     }
+
+    @Test
+    func testAbandonReturnsResult() async throws {
+        let result = try await Timeout.abandon(after: .seconds(5)) { 42 }
+        #expect(result == 42)
+    }
+
+    @Test
+    func testAbandonClosureError() async throws {
+        await #expect(throws: POSIXError.self) {
+            try await Timeout.abandon(after: .seconds(10)) {
+                throw POSIXError(.E2BIG)
+            }
+        }
+    }
+
+    @Test
+    func testAbandonIgnoresUncooperativeOperation() async throws {
+        // The operation ignores cancellation and finishes long after the deadline.
+        let start = ContinuousClock.now
+        await #expect(throws: CancellationError.self) {
+            try await Timeout.abandon(after: .milliseconds(50)) {
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 300) { continuation.resume() }
+                }
+            }
+        }
+        #expect(ContinuousClock.now - start < .seconds(60))
+    }
 }
