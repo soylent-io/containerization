@@ -251,6 +251,15 @@ extension ManagedContainer {
     func kill(execID: String, _ signal: Int32) async throws {
         let proc = try self.getExecOrInit(execID: execID)
         try await proc.kill(signal)
+        // SIGKILL to the init kills the whole container: in a shared PID namespace its execs and
+        // their children would otherwise outlive it and keep its rootfs busy.
+        if execID == self.id && signal == SIGKILL {
+            do {
+                try self.cgroupManager.kill()
+            } catch Cgroup2Manager.Error.errno(let code, _) where code == ENOENT {
+                // A kernel without cgroup.kill, or the cgroup is gone
+            }
+        }
     }
 
     func resize(execID: String, size: Terminal.Size) throws {

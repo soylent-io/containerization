@@ -1639,6 +1639,9 @@ extension LinuxPod {
                     do {
                         try await agent.umount(path: Self.guestRootfsPath(containerID), flags: 0)
                         outcome.withLock { $0.unmounted = true }
+                    } catch let error as RPCError where error.code == .notFound {
+                        // Not mounted, e.g. the reply to an earlier umount was lost.
+                        outcome.withLock { $0.unmounted = true }
                     } catch {
                         outcome.withLock { $0.error = $0.error ?? error }
                     }

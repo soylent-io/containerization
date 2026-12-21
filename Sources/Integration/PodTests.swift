@@ -1948,6 +1948,40 @@ extension IntegrationSuite {
         }
     }
 
+    /// In a shared PID namespace, killing a container's init leaves its execs: stopping it kills them
+    /// too, or they keep its rootfs busy.
+    func testPodStopContainerKillsItsExecs() async throws {
+        let id = "test-pod-stop-container-kills-execs"
+
+        let bs = try await bootstrap(id)
+        let pod = try LinuxPod(id, vmm: bs.vmm, vm: .default) { config in
+            config.bootLog = bs.bootLog
+            config.shareProcessNamespace = true
+        }
+        try await addSleepingContainer(pod, "container1", from: bs.rootfs, testID: id)
+        try await addSleepingContainer(pod, "container2", from: bs.rootfs, testID: id)
+
+        do {
+            try await pod.create()
+            try await pod.startContainer("container1")
+            try await pod.startContainer("container2")
+            let exec = try await pod.execInContainer("container1", processID: "exec1") { config in
+                config.arguments = ["/bin/sh", "-c", "sleep 300 & sleep 300"]
+            }
+            try await exec.start()
+
+            // Fails with the rootfs busy if the exec outlives the init.
+            try await pod.stopContainer("container1")
+            try? await exec.delete()
+            try await pod.removeContainer("container1")
+            try await expectPodContainerRuns(pod, "container2")
+            try await pod.stop()
+        } catch {
+            try? await pod.stop()
+            throw error
+        }
+    }
+
     func testPodRestartContainer() async throws {
         let id = "test-pod-restart-container"
 

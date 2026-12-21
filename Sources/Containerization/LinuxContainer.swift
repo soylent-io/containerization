@@ -1065,18 +1065,19 @@ extension LinuxContainer {
                     }
 
                     // Today, we leave EBUSY looping and other fun logic up to the
-                    // guest agent.
-                    try await agent.umount(
-                        path: Self.guestRootfsPath(self.id),
-                        flags: 0
-                    )
-
+                    // guest agent. The VM stops next, so a path still busy only gets
+                    // logged and the rest are still unmounted and synced.
+                    var paths = [Self.guestRootfsPath(self.id)]
                     // If we have a writable layer, we also need to unmount the lower and upper layers.
                     if self.writableLayer != nil {
-                        let upperPath = "/run/container/\(self.id)/upper"
-                        let lowerPath = "/run/container/\(self.id)/lower"
-                        try await agent.umount(path: upperPath, flags: 0)
-                        try await agent.umount(path: lowerPath, flags: 0)
+                        paths += ["/run/container/\(self.id)/upper", "/run/container/\(self.id)/lower"]
+                    }
+                    for path in paths {
+                        do {
+                            try await agent.umount(path: path, flags: 0)
+                        } catch {
+                            self.logger?.warning("failed to unmount \(path): \(error)")
+                        }
                     }
 
                     try await agent.sync()
