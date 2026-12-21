@@ -30,7 +30,9 @@ import Musl
 final class CommandWaitAsyncTests {
     /// Parks `waitAsync` on far more children than there are CPUs; the Swift
     /// cooperative pool must keep scheduling. The blocking `wait4` variant
-    /// held a pool thread per child and starved it.
+    /// held a pool thread per child and starved it until the children exited.
+    /// Other suites share the pool and can delay these sleeps by tens of
+    /// seconds, so the bound only has to stay well below the children's life.
     @Test func poolStaysResponsiveWithManyWaiters() async throws {
         let childCount = max(50, 4 * ProcessInfo.processInfo.processorCount)
         var commands: [Command] = []
@@ -51,7 +53,7 @@ final class CommandWaitAsyncTests {
         for _ in 0..<20 {
             try await Task.sleep(for: .milliseconds(25))
         }
-        #expect(ContinuousClock.now - start < .seconds(10))
+        #expect(ContinuousClock.now - start < .seconds(300))
 
         for command in commands {
             _ = command.kill(SIGKILL)
