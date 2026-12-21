@@ -9,6 +9,8 @@ Containerization is written in [Swift](https://www.swift.org) and uses [Virtuali
 > **Looking for command line binaries for running containers?**\
 > They are available in the dedicated [apple/container](https://github.com/apple/container) repository.
 
+> **soylent-io fork:** this branch also runs on Intel Macs, see [README.x86_64.md](./README.x86_64.md). Fork changes and the upstream PRs queued for them: [upstream.md](./openspec/reference/intel-host/upstream.md).
+
 Containerization provides APIs to:
 
 - [Manage OCI images](./Sources/ContainerizationOCI/).
