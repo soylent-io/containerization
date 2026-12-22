@@ -28,12 +28,14 @@ actor TimeSyncer {
         self.logger = logger
     }
 
-    func start(context: Vminitd, interval: Duration = .seconds(30)) {
+    /// Syncs at once, since the guest starts from its RTC, which only has whole seconds, then every `interval`.
+    func start(context: Vminitd, interval: Duration = .seconds(30)) async {
         guard self.task == nil else {
             return
         }
 
         self.context = context
+        await self.sync(context)
         self.task = Task {
             while true {
                 do {
