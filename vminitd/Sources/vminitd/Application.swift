@@ -20,9 +20,12 @@ import ContainerizationOS
 import Foundation
 import Logging
 import VminitdCore
+import vmexec
 
 @main
 struct Main {
+    // On the main actor, so that vmexec starts on the main thread before there are others.
+    @MainActor
     static func main() async throws {
         try await Application.launch()
     }
@@ -43,10 +46,14 @@ struct Application: AsyncParsableCommand {
 
     @MainActor
     static func launch() async throws {
+        // Busybox-style: /sbin/vmexec links to this binary, and .cz-init is a bind mount of it.
+        let invoked = CommandLine.arguments.first?.split(separator: "/").last.map(String.init) ?? ""
+        if invoked == VMExec.name {
+            VMExec.main()
+        }
+
         setVersionMetadata(Self.versionMetadata())
 
-        // Busybox-style: if invoked as .cz-init, run init mode directly.
-        let invoked = CommandLine.arguments.first?.split(separator: "/").last.map(String.init) ?? ""
         if invoked == ".cz-init" {
             let args = Array(CommandLine.arguments.dropFirst())
             var command = try InitCommand.parse(args)

@@ -44,7 +44,7 @@ The arch-neutral parts, offered to Apple (who declined Intel support in
 
 ## How to build
 
-Three parts: `cctl` is a macOS binary, built natively. The guest (`vminitd`, `vmexec`, the
+Three parts: `cctl` is a macOS binary, built natively. The guest (`vminitd`, the
 initfs) and the kernel are Linux binaries, built in Linux; `LINUX_RUNNER` picks where:
 
 | `LINUX_RUNNER` | Where the Linux builds run | Needs |

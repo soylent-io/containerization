@@ -96,7 +96,7 @@ jobs:
         run: make -C vminitd MUSL_ARCH=${{ matrix.arch }} BUILD_CONFIGURATION=release SWIFT_SDKS_PATH=$GITHUB_WORKSPACE/.swift-sdks
 
       - name: Build rootfs
-        run: ./scripts/build-initfs.sh --vminitd vminitd/bin/vminitd --vmexec vminitd/bin/vmexec --ext4 bin/initfs.ext4 --tar bin/init.rootfs.tar.gz
+        run: ./scripts/build-initfs.sh --vminitd vminitd/bin/vminitd --ext4 bin/initfs.ext4 --tar bin/init.rootfs.tar.gz
 
       - name: Upload rootfs
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6

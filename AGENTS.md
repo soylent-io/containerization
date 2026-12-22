@@ -6,7 +6,7 @@ The project is built via `make`, not directly with `swift build`. Two Swift pack
 
 - `make all` — build everything (`containerization` + `vminitd` + `init.ext4` rootfs in `bin/`). Default `BUILD_CONFIGURATION=debug`; pass `release` (or use `make release`) for optimized builds.
 - `make containerization` — build just the host-side Swift package (skips vminitd).
-- `make vminitd` — build vminitd / vmexec only. On macOS this runs `swift build --swift-sdk …-swift-linux-musl` *inside the Linux dev container* via the `container` CLI (the cloud-hypervisor build model), producing static musl binaries at `vminitd/bin/`; no host Swiftly/SDK needed. `make linux-build LIBC=glibc` builds via a Linux dev container.
+- `make vminitd` — build vminitd only. On macOS this runs `swift build --swift-sdk …-swift-linux-musl` *inside the Linux dev container* via the `container` CLI (the cloud-hypervisor build model), producing a static musl binary at `vminitd/bin/`; no host Swiftly/SDK needed. `make linux-build LIBC=glibc` builds via a Linux dev container.
 - `make test` — unit tests with code coverage. `make coverage` regenerates the coverage report.
 - `make integration` — runs `bin/containerization-integration`. Requires an in-repo kernel under `bin/` (`bin/vmlinux-arm64` on arm64, `bin/vmlinuz-x86_64` or `bin/vmlinux-x86_64` on x86_64); if absent, run `make fetch-default-kernel` to download the Kata-provided kernel for the host arch.
 - Single test: `swift test --filter ContainerizationOCITests.ReferenceTests/testParsing` (Swift Testing / XCTest filter syntax). Targets are listed in `Package.swift`.
@@ -76,7 +76,7 @@ These are independently consumable Swift modules. Keep their dependencies narrow
 - `VminitdCore/Server+GRPC.swift` is the bulk of the guest agent — it implements every RPC declared in `SandboxContext.proto`.
 - `ManagedContainer.swift` / `ManagedProcess.swift` launch container processes via `vmexec` by default. Supplying an OCI runtime path switches both the init process (`RuncProcess.swift`) and execs (`RuncExecProcess.swift`) to `runc`, driven by the client in `VminitdCore/Runc/`. `ProcessSupervisor` reaps and dispatches exit events for both paths.
 - `Cgroup/` handles cgroup v2 setup. `LCShim/` and `CVersion/` are small C bridges (the latter injects `GIT_COMMIT`/`GIT_TAG`/`BUILD_TIME` at compile time).
-- `vmexec` runs a single container process inside the guest namespace and is what `vminitd` execs to launch container workloads.
+- `vmexec` runs a single container process inside the guest namespace and is what `vminitd` execs to launch container workloads. It is a library linked into the `vminitd` binary, which runs it when invoked as `/sbin/vmexec`, a symlink in the initfs.
 
 ## Conventions
 

@@ -33,7 +33,7 @@ jobs:
         id: version
         run: echo "image=swift:$(cat .swift-version)-noble" >> "$GITHUB_OUTPUT"
 
-  # Build the guest initfs (vminitd/vmexec compiled static-musl, then packed
+  # Build the guest initfs (vminitd compiled static-musl, then packed
   # into initfs.ext4 + a rootfs tar) inside a GitHub-native Swift Linux
   # container (Docker-backed) — NOT via apple/container, which isn't available
   # on GitHub runners. The macOS job below consumes these as an artifact and
@@ -70,7 +70,7 @@ jobs:
         run: make -C vminitd MUSL_ARCH=${{ matrix.arch }} BUILD_CONFIGURATION=${{ inputs.release && 'release' || 'debug' }}
 
       - name: Build initfs.ext4
-        run: ./scripts/build-initfs.sh --vminitd vminitd/bin/vminitd --vmexec vminitd/bin/vmexec --ext4 bin/initfs.ext4 --tar bin/init.rootfs.tar.gz
+        run: ./scripts/build-initfs.sh --vminitd vminitd/bin/vminitd --ext4 bin/initfs.ext4 --tar bin/init.rootfs.tar.gz
 
       - name: Upload guest initfs
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6

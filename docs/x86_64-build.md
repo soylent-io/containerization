@@ -8,9 +8,9 @@ the aarch64 Linux dev container — there is no host tooling requirement beyond
 The tarball ships everything needed to run a Containerization VM on an x86_64
 Linux host: the `cctl` host binary, the `cloud-hypervisor` VMM, the
 `virtiofsd` filesystem daemon, an x86_64 Linux kernel, and an `initfs.ext4`
-guest rootfs containing `vminitd` + `vmexec`.
+guest rootfs containing `vminitd`.
 
-`cctl`, `cloud-hypervisor`, and `vminitd`/`vmexec` are statically linked
+`cctl`, `cloud-hypervisor`, and `vminitd` are statically linked
 against musl, so they run on any x86_64 Linux. **`virtiofsd` is dynamically
 linked against glibc 2.35+**; the deployment host must provide glibc
 ≥ 2.35 (Ubuntu 22.04 / Debian 12 / RHEL 9 era) plus `libseccomp.so.2` and
@@ -72,9 +72,9 @@ unchanged components are skipped on subsequent runs.
    runs — this is the artifact under iteration, and Swift's incremental
    build is a near-no-op when nothing changed.
 
-2. **`vminitd` + `vmexec` cross-compile to x86_64-linux-musl.**
-   `make -C vminitd LIBC=musl MUSL_ARCH=x86_64`. The guest agent and
-   process launcher; both run inside the VM as PID 1's children.
+2. **`vminitd` cross-compile to x86_64-linux-musl.**
+   `make -C vminitd LIBC=musl MUSL_ARCH=x86_64`. The guest agent,
+   which is also the process launcher when invoked as `vmexec`.
 
 3. **`cloud-hypervisor` cross-compile to x86_64-unknown-linux-musl.**
    `cargo zigbuild --target x86_64-unknown-linux-musl --bin cloud-hypervisor`
@@ -91,7 +91,7 @@ unchanged components are skipped on subsequent runs.
    `/opt/cross-x86_64-gnu/`.
 
 5. **`initfs.ext4` packaging.**
-   `scripts/build-initfs.sh --vminitd … --vmexec … --ext4 …` stages the guest
+   `scripts/build-initfs.sh --vminitd … --ext4 …` stages the guest
    rootfs and writes a ready-to-mount ext4 image with the x86_64 guest binaries
    inside (loop mount where available, else `mke2fs -d`). The x86_64 tarball
    ships this raw ext4 and boots it via `cctl run --initfs`, so — unlike the
@@ -122,10 +122,10 @@ the stage to rerun.
 | Stage | Skip condition | Force rebuild |
 | --- | --- | --- |
 | `cctl` x86 cross | (never skipped — always runs) | n/a |
-| `vminitd` + `vmexec` | both binaries exist under `bin/dist-x86_64/` AND nothing under `vminitd/Sources/`, `vminitd/Package.swift`, or `Sources/Containerization/SandboxContext/` is newer than them | `REBUILD_VMINITD=1` |
+| `vminitd` | exists under `bin/dist-x86_64/` AND nothing under `vminitd/Sources/`, `vminitd/Package.swift`, or `Sources/Containerization/SandboxContext/` is newer than it | `REBUILD_VMINITD=1` |
 | `cloud-hypervisor` | `bin/dist-x86_64/cloud-hypervisor` exists | `REBUILD_CH=1` |
 | `virtiofsd` | `bin/dist-x86_64/virtiofsd` exists | `REBUILD_VIRTIOFSD=1` |
-| `initfs.ext4` | exists AND is newer than both staged `vminitd` and `vmexec` (also implicitly skipped when `vminitd` was skipped) | `REBUILD_INITFS=1` |
+| `initfs.ext4` | exists AND is newer than the staged `vminitd` (also implicitly skipped when `vminitd` was skipped) | `REBUILD_INITFS=1` |
 | native aarch64 `cctl` | only built when `initfs.ext4` is being rebuilt | `REBUILD_INITFS=1` |
 | stage tree + tar | (always runs) | n/a |
 
@@ -156,7 +156,7 @@ tree on every run was the alternative; not worth the cost.
 ## Cross-compilation toolchain
 
 Two cross toolchains live side-by-side in the dev image. `cctl`,
-`vminitd`/`vmexec`, and `cloud-hypervisor` target `x86_64-linux-musl` and
+`vminitd`, and `cloud-hypervisor` target `x86_64-linux-musl` and
 ship statically linked so the artifacts are host-libc independent.
 `virtiofsd` targets `x86_64-linux-gnu.2.35` and ships dynamically linked;
 the deployment host provides glibc, libseccomp, and libcap-ng.

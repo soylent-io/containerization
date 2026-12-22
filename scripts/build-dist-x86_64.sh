@@ -26,7 +26,7 @@
 #
 # Force-rebuild env vars (default = skip stages whose outputs are
 # up-to-date):
-#   REBUILD_VMINITD=1     vminitd + vmexec
+#   REBUILD_VMINITD=1     vminitd
 #   REBUILD_INITFS=1      initfs.ext4
 #   REBUILD_CH=1          cloud-hypervisor
 #   REBUILD_VIRTIOFSD=1   virtiofsd
@@ -119,11 +119,9 @@ mkdir -p "${DIST_DIR}"
 
 NEED_VMINITD=1
 if [ "${REBUILD_VMINITD:-0}" != "1" ] \
-    && [ -x "${DIST_DIR}/vminitd" ] && [ -x "${DIST_DIR}/vmexec" ] \
+    && [ -x "${DIST_DIR}/vminitd" ] \
     && [ -z "$(find vminitd/Sources vminitd/Package.swift Sources/Containerization/SandboxContext \
-        -newer "${DIST_DIR}/vminitd" -print -quit 2>/dev/null)" ] \
-    && [ -z "$(find vminitd/Sources vminitd/Package.swift Sources/Containerization/SandboxContext \
-        -newer "${DIST_DIR}/vmexec" -print -quit 2>/dev/null)" ]; then
+        -newer "${DIST_DIR}/vminitd" -print -quit 2>/dev/null)" ]; then
     NEED_VMINITD=0
 fi
 
@@ -131,8 +129,7 @@ NEED_INITFS=1
 if [ "${REBUILD_INITFS:-0}" != "1" ] \
     && [ "${NEED_VMINITD}" = "0" ] \
     && [ -f "${DIST_DIR}/initfs.ext4" ] \
-    && [ "${DIST_DIR}/initfs.ext4" -nt "${DIST_DIR}/vminitd" ] \
-    && [ "${DIST_DIR}/initfs.ext4" -nt "${DIST_DIR}/vmexec" ]; then
+    && [ "${DIST_DIR}/initfs.ext4" -nt "${DIST_DIR}/vminitd" ]; then
     NEED_INITFS=0
 fi
 
@@ -163,14 +160,14 @@ CCTL_X86_64_BIN="$(swift build -c release --swift-sdk x86_64-swift-linux-musl "$
 install -m 755 "${CCTL_X86_64_BIN}" "${DIST_DIR}/cctl"
 
 if [ "${NEED_VMINITD}" = "1" ]; then
-    echo "==> Cross-compiling vminitd + vmexec to x86_64-linux-musl"
+    echo "==> Cross-compiling vminitd to x86_64-linux-musl"
     make -C vminitd \
         LIBC=musl \
         MUSL_ARCH=x86_64 \
         BUILD_CONFIGURATION=release \
         INSTALL_DIR="$(pwd)/${DIST_DIR}"
 else
-    echo "==> Reusing staged vminitd + vmexec (sources unchanged; set REBUILD_VMINITD=1 to force)"
+    echo "==> Reusing staged vminitd (sources unchanged; set REBUILD_VMINITD=1 to force)"
 fi
 
 if [ "${NEED_CH}" = "1" ]; then
@@ -227,10 +224,9 @@ if [ "${NEED_INITFS}" = "1" ]; then
     rm -f "${DIST_DIR}/init.rootfs.tar.gz" "${DIST_DIR}/initfs.ext4"
     ./scripts/build-initfs.sh \
         --vminitd "${DIST_DIR}/vminitd" \
-        --vmexec "${DIST_DIR}/vmexec" \
         --ext4 "${DIST_DIR}/initfs.ext4"
 else
-    echo "==> Reusing staged initfs.ext4 (vminitd/vmexec unchanged; set REBUILD_INITFS=1 to force)"
+    echo "==> Reusing staged initfs.ext4 (vminitd unchanged; set REBUILD_INITFS=1 to force)"
 fi
 
 echo "==> Staging tree at ${STAGE} and packaging"

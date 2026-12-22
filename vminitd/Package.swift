@@ -28,8 +28,7 @@ let package = Package(
     name: "swift-vminitd",
     platforms: [.macOS("15")],
     products: [
-        .executable(name: "vminitd", targets: ["vminitd"]),
-        .executable(name: "vmexec", targets: ["vmexec"]),
+        .executable(name: "vminitd", targets: ["vminitd"])
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.7.0"),
@@ -54,10 +53,11 @@ let package = Package(
                 .product(name: "Logging", package: "swift-log"),
                 .product(name: "VminitdCore", package: "containerization"),
                 "CVersion",
+                "vmexec",
             ],
             swiftSettings: [.strictMemorySafety()]
         ),
-        .executableTarget(
+        .target(
             name: "vmexec",
             dependencies: [
                 .product(name: "Logging", package: "swift-log"),
