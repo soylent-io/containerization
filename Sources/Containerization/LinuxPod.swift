@@ -246,7 +246,7 @@ public final class LinuxPod: Sendable {
     private struct State: Sendable {
         var phase: Phase
         var containers: [String: PodContainer]
-        var pauseProcess: LinuxProcess?
+        var pausePID: Int32?
         // Whether the unified virtiofs share is mounted at `/run/virtiofs` in the guest
         var unifiedVirtiofsMounted: Bool = false
         // Volumes attached at runtime via attachVolume, unmounted at stop().
@@ -254,6 +254,24 @@ public final class LinuxPod: Sendable {
         // Devices attached at boot, by container ID. Block devices stay attached until the VM
         // stops, so a container re-added with the same rootfs or block mounts mounts them again.
         var bootDevices: [String: BootDevices] = [:]
+        // The agent connection the last setup left open for the next one, or for a container's start.
+        var idleAgent: (any VirtualMachineAgent)?
+
+        mutating func takeAgent(from vm: any VirtualMachineInstance) async throws -> any VirtualMachineAgent {
+            guard let agent = idleAgent.take() else {
+                return try await vm.dialAgent()
+            }
+            guard vm.state == .running else {
+                try? await agent.close()
+                // Throws.
+                return try await vm.dialAgent()
+            }
+            return agent
+        }
+
+        mutating func closeIdleAgent() async {
+            try? await idleAgent.take()?.close()
+        }
     }
 
     struct BootDevices: Sendable {
@@ -416,7 +434,7 @@ public final class LinuxPod: Sendable {
         self.seccomp = try Self.resolveSeccomp(config.seccompProfile, ociRuntimePath: config.ociRuntimePath)
 
         self.config = config
-        self.state = AsyncMutex(State(phase: .initialized, containers: [:], pauseProcess: nil))
+        self.state = AsyncMutex(State(phase: .initialized, containers: [:], pausePID: nil))
     }
 
     /// Resolve a seccomp setting against the pod's runtime, rejecting a profile
@@ -705,7 +723,7 @@ extension LinuxPod {
                         try await vm.hotplugVirtioFS(virtioFSMounts, id: id)
                     }
 
-                    let agent = try await vm.dialAgent()
+                    let agent = try await state.takeAgent(from: vm)
                     do {
                         var mount = attachment.to
                         mount.destination = Self.guestRootfsPath(id)
@@ -778,19 +796,7 @@ extension LinuxPod {
                             )
                         }
 
-                        if let dns = config.dns ?? self.config.dns {
-                            try await agent.configureDNS(
-                                config: dns,
-                                location: Self.guestRootfsPath(id)
-                            )
-                        }
-
-                        if let hosts = config.hosts ?? self.config.hosts {
-                            try await agent.configureHosts(
-                                config: hosts,
-                                location: Self.guestRootfsPath(id)
-                            )
-                        }
+                        try await self.configureNameResolution(id, config: config, agent: agent)
 
                         for socket in config.sockets {
                             try await self.relayUnixSocket(
@@ -801,8 +807,6 @@ extension LinuxPod {
                             )
                             relayed.append(socket)
                         }
-
-                        try await agent.close()
                     } catch {
                         try? await agent.close()
                         throw error
@@ -819,6 +823,7 @@ extension LinuxPod {
                         sockets: config.sockets,
                         rootfsMounted: true
                     )
+                    state.idleAgent = agent
                 } catch let addError {
                     var failed = PodContainer(
                         id: id,
@@ -899,7 +904,7 @@ extension LinuxPod {
             }
 
             // Capture into an immutable `let` so the value is safely usable
-            // from the concurrent `withAgent` closure below. The container
+            // from the concurrent setup steps below. The container
             // path makes the same decision in LinuxContainer.create — CH
             // only attaches a virtiofs device when shares are configured,
             // so mounting an unbacked /run/virtiofs would fail with EINVAL
@@ -928,162 +933,53 @@ extension LinuxPod {
             do {
                 let containers = state.containers
                 let shareProcessNamespace = self.config.shareProcessNamespace
-                let pauseProcessHolder = Mutex<LinuxProcess?>(nil)
+                let pausePIDHolder = Mutex<Int32?>(nil)
                 let fileMountContextUpdates = Mutex<[String: FileMountContext]>([:])
 
-                try await vm.withAgent { agent in
-                    try await agent.standardSetup()
-
-                    // Mount the unified virtiofs share at /run/virtiofs only
-                    // when at least one container has a virtiofs mount. VZ
-                    // tolerates the unbacked mount; CH does not.
-                    if hasVirtiofsMount {
-                        try await agent.mkdir(path: "/run/virtiofs", all: true, perms: 0o755)
-                        if vm.virtiofsLayout == .perTag {
-                            // CH backend: one virtio-fs device per source-hash
-                            // tag, so mount each tag separately at
-                            // /run/virtiofs/<tag>. See LinuxContainer for the
-                            // VZ vs. CH model split.
-                            var seenTags: Set<String> = []
-                            for (_, attached) in vm.mounts {
-                                for entry in attached where entry.type == "virtiofs" {
-                                    guard seenTags.insert(entry.source).inserted else { continue }
-                                    let dest = "/run/virtiofs/\(entry.source)"
-                                    try await agent.mkdir(path: dest, all: true, perms: 0o755)
-                                    try await agent.mount(
-                                        ContainerizationOCI.Mount(
-                                            type: "virtiofs",
-                                            source: entry.source,
-                                            destination: dest,
-                                            options: []
-                                        ))
+                let agent = try await vm.dialAgent()
+                do {
+                    // Each step only depends on what comes before it in the same step.
+                    var steps: [@Sendable () async throws -> Void] = [
+                        {
+                            try await agent.standardSetup()
+                            if shareProcessNamespace {
+                                let pid = try await self.startPauseContainer(vm: vm, agent: agent)
+                                pausePIDHolder.withLock { $0 = pid }
+                            }
+                        },
+                        {
+                            if hasVirtiofsMount {
+                                try await self.mountVirtiofsShares(vm: vm, agent: agent)
+                            }
+                            // Mount file mount holding directories under /run for each container.
+                            for (id, container) in containers {
+                                if container.fileMountContext.hasFileMounts {
+                                    var ctx = container.fileMountContext
+                                    let containerMounts = vm.mounts[id] ?? []
+                                    try await ctx.mountHoldingDirectories(
+                                        vmMounts: containerMounts,
+                                        agent: agent
+                                    )
+                                    fileMountContextUpdates.withLock { $0[id] = ctx }
                                 }
                             }
-                        } else {
-                            try await agent.mount(
-                                ContainerizationOCI.Mount(
-                                    type: "virtiofs",
-                                    source: "virtiofs",
-                                    destination: "/run/virtiofs",
-                                    options: []
-                                ))
-                        }
+
+                            try await self.mountVolumes(vm: vm, agent: agent)
+                        },
+                        { try await self.setupInterfaces(agent: agent) },
+                    ]
+                    steps += containers.values.map { container in
+                        { try await self.setupRootfs(of: container, vm: vm, agent: agent) }
+                    }
+                    // The VM root's /etc/resolv.conf links to /run/etc/resolv.conf.
+                    if let dns = self.config.dns {
+                        steps.append { try await agent.configureDNS(config: dns, location: "/run") }
                     }
 
-                    // Create pause container if PID namespace sharing is enabled
-                    if shareProcessNamespace {
-                        let pauseID = "pause-\(self.id)"
-                        let pauseRootfsPath = "/run/container/\(pauseID)/rootfs"
+                    try await runConcurrently(steps)
 
-                        // Bind mount /sbin into the pause container rootfs.
-                        // This is where the guest agent lives.
-                        try await agent.mount(
-                            ContainerizationOCI.Mount(
-                                type: "",
-                                source: "/sbin",
-                                destination: "\(pauseRootfsPath)/sbin",
-                                options: ["bind"]
-                            ))
-
-                        var pauseSpec = Self.createDefaultRuntimeSpec(pauseID, podID: self.id)
-                        pauseSpec.process?.args = ["/sbin/vminitd", "pause"]
-                        pauseSpec.hostname = ""
-                        pauseSpec.mounts = LinuxContainer.defaultMounts().map {
-                            ContainerizationOCI.Mount(
-                                type: $0.type,
-                                source: $0.source,
-                                destination: $0.destination,
-                                options: $0.options
-                            )
-                        }
-                        pauseSpec.linux?.namespaces = [
-                            LinuxNamespace(type: .cgroup),
-                            LinuxNamespace(type: .ipc),
-                            LinuxNamespace(type: .mount),
-                            LinuxNamespace(type: .pid),
-                            LinuxNamespace(type: .uts),
-                        ]
-
-                        // Create LinuxProcess for pause container. It stays on
-                        // vmexec under any pod runtime: its rootfs is a bind of
-                        // the guest's /sbin, not an image, and the containers
-                        // join its PID namespace by path either way. vmexec
-                        // ignores spec.linux.seccomp, so it runs unfiltered.
-                        let process = LinuxProcess(
-                            pauseID,
-                            containerID: pauseID,
-                            spec: pauseSpec,
-                            io: LinuxProcess.Stdio(stdin: nil, stdout: nil, stderr: nil),
-                            portAllocator: self.hostVsockPorts,
-                            ociRuntimePath: nil,
-                            agent: agent,
-                            vm: vm,
-                            logger: self.logger
-                        )
-
-                        try await process.start()
-                        pauseProcessHolder.withLock { $0 = process }
-
-                        self.logger?.debug("Pause container started", metadata: ["pid": "\(process.pid)"])
-                    }
-
-                    // Mount all container rootfs
-                    for (_, container) in containers {
-                        guard let attachments = vm.mounts[container.id], let rootfsAttachment = attachments.first else {
-                            throw ContainerizationError(.notFound, message: "rootfs mount not found for container \(container.id)")
-                        }
-                        var rootfs = rootfsAttachment.to
-                        rootfs.destination = Self.guestRootfsPath(container.id)
-                        try await agent.mount(rootfs)
-                    }
-
-                    // Mount file mount holding directories under /run for each container.
-                    for (id, container) in containers {
-                        if container.fileMountContext.hasFileMounts {
-                            var ctx = container.fileMountContext
-                            let containerMounts = vm.mounts[id] ?? []
-                            try await ctx.mountHoldingDirectories(
-                                vmMounts: containerMounts,
-                                agent: agent
-                            )
-                            fileMountContextUpdates.withLock { $0[id] = ctx }
-                        }
-                    }
-
-                    // Mount pod-level volumes.
-                    let podVolumeAttachments = vm.mounts[Self.podVolumesMountID] ?? []
-                    for (index, volume) in self.config.volumes.enumerated() {
-                        guard index < podVolumeAttachments.count else {
-                            throw ContainerizationError(
-                                .notFound,
-                                message: "attached filesystem not found for pod volume \"\(volume.name)\""
-                            )
-                        }
-                        let attachment = podVolumeAttachments[index]
-                        let guestPath = Self.guestVolumePath(volume.name)
-
-                        // create() mounts every virtiofs tag at /run/virtiofs/<tag> on both VZ and CH.
-                        if case .virtiofs(_, let readOnly) = volume.source {
-                            try await agent.mount(
-                                ContainerizationOCI.Mount(
-                                    type: "",
-                                    source: "/run/virtiofs/\(attachment.source)",
-                                    destination: guestPath,
-                                    options: readOnly ? ["bind", "ro"] : ["bind"]
-                                ))
-                            continue
-                        }
-
-                        try await agent.mount(
-                            ContainerizationOCI.Mount(
-                                type: volume.format,
-                                source: attachment.source,
-                                destination: guestPath,
-                                options: attachment.options
-                            ))
-                    }
-
-                    // Start up unix socket relays for each container
+                    // Start up unix socket relays for each container. On their own, as vminitd
+                    // clears its umask while it binds a socket.
                     for (_, container) in containers {
                         for socket in container.config.sockets {
                             try await self.relayUnixSocket(
@@ -1094,47 +990,13 @@ extension LinuxPod {
                             )
                         }
                     }
-
-                    // For every interface asked for:
-                    // 1. Add the address requested
-                    // 2. Online the adapter
-                    // 3. For the first interface, add the default route
-                    var defaultRouteSet = false
-                    for (index, i) in self.interfaces.enumerated() {
-                        let name = "eth\(index)"
-                        try await agent.setupInterface(
-                            i,
-                            name: name,
-                            setDefaultRoute: !defaultRouteSet,
-                            logger: self.logger
-                        )
-                        defaultRouteSet = true
-                    }
-
-                    // Setup /etc/resolv.conf and /etc/hosts for each container.
-                    // Container-level config takes precedence over pod-level config.
-                    for (_, container) in containers {
-                        if let dns = container.config.dns ?? self.config.dns {
-                            try await agent.configureDNS(
-                                config: dns,
-                                location: Self.guestRootfsPath(container.id)
-                            )
-                        }
-                        if let hosts = container.config.hosts ?? self.config.hosts {
-                            try await agent.configureHosts(
-                                config: hosts,
-                                location: Self.guestRootfsPath(container.id)
-                            )
-                        }
-                    }
-
-                    // The VM root's /etc/resolv.conf links to /run/etc/resolv.conf.
-                    if let dns = self.config.dns {
-                        try await agent.configureDNS(config: dns, location: "/run")
-                    }
+                } catch {
+                    try? await agent.close()
+                    throw error
                 }
+                state.idleAgent = agent
 
-                state.pauseProcess = pauseProcessHolder.withLock { $0 }
+                state.pausePID = pausePIDHolder.withLock { $0 }
                 state.unifiedVirtiofsMounted = hasVirtiofsMount && vm.virtiofsLayout == .unified
 
                 // Apply file mount context updates.
@@ -1165,6 +1027,180 @@ extension LinuxPod {
         }
     }
 
+    /// Starts the container whose PID namespace the pod's containers share, and returns its PID.
+    private func startPauseContainer(vm: any VirtualMachineInstance, agent: any VirtualMachineAgent) async throws -> Int32 {
+        let pauseID = "pause-\(self.id)"
+        let pauseRootfsPath = "/run/container/\(pauseID)/rootfs"
+
+        // Bind mount /sbin into the pause container rootfs.
+        // This is where the guest agent lives.
+        try await agent.mount(
+            ContainerizationOCI.Mount(
+                type: "",
+                source: "/sbin",
+                destination: "\(pauseRootfsPath)/sbin",
+                options: ["bind"]
+            ))
+
+        var pauseSpec = Self.createDefaultRuntimeSpec(pauseID, podID: self.id)
+        pauseSpec.process?.args = ["/sbin/vminitd", "pause"]
+        pauseSpec.hostname = ""
+        pauseSpec.mounts = LinuxContainer.defaultMounts().map {
+            ContainerizationOCI.Mount(
+                type: $0.type,
+                source: $0.source,
+                destination: $0.destination,
+                options: $0.options
+            )
+        }
+        pauseSpec.linux?.namespaces = [
+            LinuxNamespace(type: .cgroup),
+            LinuxNamespace(type: .ipc),
+            LinuxNamespace(type: .mount),
+            LinuxNamespace(type: .pid),
+            LinuxNamespace(type: .uts),
+        ]
+
+        // Create LinuxProcess for pause container. It stays on
+        // vmexec under any pod runtime: its rootfs is a bind of
+        // the guest's /sbin, not an image, and the containers
+        // join its PID namespace by path either way. vmexec
+        // ignores spec.linux.seccomp, so it runs unfiltered.
+        let process = LinuxProcess(
+            pauseID,
+            containerID: pauseID,
+            spec: pauseSpec,
+            io: LinuxProcess.Stdio(stdin: nil, stdout: nil, stderr: nil),
+            portAllocator: self.hostVsockPorts,
+            ociRuntimePath: nil,
+            agent: agent,
+            vm: vm,
+            logger: self.logger
+        )
+
+        try await process.start()
+        self.logger?.debug("Pause container started", metadata: ["pid": "\(process.pid)"])
+        return process.pid
+    }
+
+    /// Mounts the VM's virtiofs shares under /run/virtiofs. For when a container or volume has one:
+    /// VZ tolerates the unbacked mount; CH does not.
+    private func mountVirtiofsShares(vm: any VirtualMachineInstance, agent: any VirtualMachineAgent) async throws {
+        try await agent.mkdir(path: "/run/virtiofs", all: true, perms: 0o755)
+        if vm.virtiofsLayout == .perTag {
+            // CH backend: one virtio-fs device per source-hash
+            // tag, so mount each tag separately at
+            // /run/virtiofs/<tag>. See LinuxContainer for the
+            // VZ vs. CH model split.
+            var seenTags: Set<String> = []
+            for (_, attached) in vm.mounts {
+                for entry in attached where entry.type == "virtiofs" {
+                    guard seenTags.insert(entry.source).inserted else { continue }
+                    let dest = "/run/virtiofs/\(entry.source)"
+                    try await agent.mkdir(path: dest, all: true, perms: 0o755)
+                    try await agent.mount(
+                        ContainerizationOCI.Mount(
+                            type: "virtiofs",
+                            source: entry.source,
+                            destination: dest,
+                            options: []
+                        ))
+                }
+            }
+        } else {
+            try await agent.mount(
+                ContainerizationOCI.Mount(
+                    type: "virtiofs",
+                    source: "virtiofs",
+                    destination: "/run/virtiofs",
+                    options: []
+                ))
+        }
+    }
+
+    /// Mounts the pod-level volumes; virtiofs ones are bound from /run/virtiofs.
+    private func mountVolumes(vm: any VirtualMachineInstance, agent: any VirtualMachineAgent) async throws {
+        let podVolumeAttachments = vm.mounts[Self.podVolumesMountID] ?? []
+        for (index, volume) in self.config.volumes.enumerated() {
+            guard index < podVolumeAttachments.count else {
+                throw ContainerizationError(
+                    .notFound,
+                    message: "attached filesystem not found for pod volume \"\(volume.name)\""
+                )
+            }
+            let attachment = podVolumeAttachments[index]
+            let guestPath = Self.guestVolumePath(volume.name)
+
+            // create() mounts every virtiofs tag at /run/virtiofs/<tag> on both VZ and CH.
+            if case .virtiofs(_, let readOnly) = volume.source {
+                try await agent.mount(
+                    ContainerizationOCI.Mount(
+                        type: "",
+                        source: "/run/virtiofs/\(attachment.source)",
+                        destination: guestPath,
+                        options: readOnly ? ["bind", "ro"] : ["bind"]
+                    ))
+                continue
+            }
+
+            try await agent.mount(
+                ContainerizationOCI.Mount(
+                    type: volume.format,
+                    source: attachment.source,
+                    destination: guestPath,
+                    options: attachment.options
+                ))
+        }
+    }
+
+    /// Mounts the container's rootfs, then sets up name resolution in it.
+    private func setupRootfs(of container: PodContainer, vm: any VirtualMachineInstance, agent: any VirtualMachineAgent) async throws {
+        guard let attachments = vm.mounts[container.id], let rootfsAttachment = attachments.first else {
+            throw ContainerizationError(.notFound, message: "rootfs mount not found for container \(container.id)")
+        }
+        var rootfs = rootfsAttachment.to
+        rootfs.destination = Self.guestRootfsPath(container.id)
+        try await agent.mount(rootfs)
+
+        try await self.configureNameResolution(container.id, config: container.config, agent: agent)
+    }
+
+    private func setupInterfaces(agent: any VirtualMachineAgent) async throws {
+        // For every interface asked for:
+        // 1. Add the address requested
+        // 2. Online the adapter
+        // 3. For the first interface, add the default route
+        var defaultRouteSet = false
+        for (index, i) in self.interfaces.enumerated() {
+            let name = "eth\(index)"
+            try await agent.setupInterface(
+                i,
+                name: name,
+                setDefaultRoute: !defaultRouteSet,
+                logger: self.logger
+            )
+            defaultRouteSet = true
+        }
+    }
+
+    /// Sets up /etc/resolv.conf and /etc/hosts in the container's mounted rootfs, if asked for.
+    /// Container-level config takes precedence over pod-level config.
+    private func configureNameResolution(
+        _ containerID: String,
+        config: ContainerConfiguration,
+        agent: any VirtualMachineAgent
+    ) async throws {
+        let rootfs = Self.guestRootfsPath(containerID)
+        var steps: [@Sendable () async throws -> Void] = []
+        if let dns = config.dns ?? self.config.dns {
+            steps.append { try await agent.configureDNS(config: dns, location: rootfs) }
+        }
+        if let hosts = config.hosts ?? self.config.hosts {
+            steps.append { try await agent.configureHosts(config: hosts, location: rootfs) }
+        }
+        try await runConcurrently(steps)
+    }
+
     /// Start a container's initial process.
     public func startContainer(_ containerID: String) async throws {
         try await self.state.withLock { state in
@@ -1184,7 +1220,7 @@ extension LinuxPod {
                 )
             }
 
-            let agent = try await createdState.vm.dialAgent()
+            let agent = try await state.takeAgent(from: createdState.vm)
             do {
                 var spec = try self.generateRuntimeSpec(
                     containerID: containerID,
@@ -1273,7 +1309,7 @@ extension LinuxPod {
                 ]
 
                 // Either join pause container's pid ns or create a new one
-                if self.config.shareProcessNamespace, let pausePID = state.pauseProcess?.pid {
+                if self.config.shareProcessNamespace, let pausePID = state.pausePID {
                     let nsPath = "/proc/\(pausePID)/ns/pid"
 
                     self.logger?.debug(
@@ -1827,6 +1863,7 @@ extension LinuxPod {
                 return
             }
             let createdState = try state.phase.createdState("stop")
+            await state.closeIdleAgent()
 
             do {
                 // Stop all containers
