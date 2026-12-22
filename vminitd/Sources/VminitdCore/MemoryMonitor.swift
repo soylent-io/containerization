@@ -28,6 +28,8 @@ import Glibc
 
 package final class MemoryMonitor: Sendable {
     private static let inotifyEventSize = 0x10
+    /// The shortest time between two calls of `onThresholdExceeded`.
+    private static let reportInterval: Duration = .seconds(60)
 
     private let cgroupManager: Cgroup2Manager
     private let threshold: UInt64
@@ -87,6 +89,7 @@ package final class MemoryMonitor: Sendable {
             throw Error.readMemoryEvents(error: error)
         }
 
+        var lastReport: ContinuousClock.Instant?
         let bufSize = Self.inotifyEventSize * 10
         var buffer = [UInt8](repeating: 0, count: bufSize)
         while true {
@@ -104,8 +107,10 @@ package final class MemoryMonitor: Sendable {
             do {
                 let events = try cgroupManager.getMemoryEvents()
 
-                if events.high > highCountMax {
+                let now = ContinuousClock.now
+                if events.high > highCountMax, lastReport.map({ now - $0 >= Self.reportInterval }) ?? true {
                     highCountMax = events.high
+                    lastReport = now
 
                     let stats = try cgroupManager.stats(.memory)
                     let currentUsage = stats.memory?.usage ?? 0
