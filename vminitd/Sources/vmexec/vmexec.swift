@@ -34,13 +34,23 @@ import Musl
 import Glibc
 #endif
 
-@main
+/// Entry point for the vminitd binary, which runs vmexec when invoked by that name.
+public enum VMExec {
+    public static let name = "vmexec"
+
+    /// Call it before the process starts any thread: vmexec forks and joins namespaces.
+    public static func main() -> Never {
+        App.main()
+        exit(0)
+    }
+}
+
 struct App: ParsableCommand {
     static let ackPid = "AckPid"
     static let ackConsole = "AckConsole"
 
     static let configuration = CommandConfiguration(
-        commandName: "vmexec",
+        commandName: VMExec.name,
         version: "0.1.0",
         subcommands: [
             ExecCommand.self,

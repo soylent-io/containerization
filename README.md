@@ -100,7 +100,7 @@ Set the active developer directory to the installed Xcode (replace `<PATH_TO_XCO
 sudo xcode-select -s <PATH_TO_XCODE>
 ``` 
 
-The Linux guest init (`vminitd`/`vmexec`) is compiled as a static binary
+The Linux guest init (`vminitd`) is compiled as a static binary
 *inside a Linux container* rather than cross-compiled on your Mac, so no Swift
 toolchain, Swiftly, or Static Linux SDK setup is required on the host. Install
 the [`container`](https://github.com/apple/container) CLI, which the build uses

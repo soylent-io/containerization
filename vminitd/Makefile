@@ -77,14 +77,12 @@ INSTALL_DIR ?= ./bin
 
 .PHONY: all
 all:
-	@echo Building vminitd and vmexec...
+	@echo Building vminitd...
 	@mkdir -p $(INSTALL_DIR)
 	@rm -f $(INSTALL_DIR)/vminitd
-	@rm -f $(INSTALL_DIR)/vmexec
 	@$(SWIFT) --version
 	@$(SWIFT) build -c $(BUILD_CONFIGURATION) $(SWIFT_CONFIGURATION)
 	@install "$(BUILD_BIN_DIR)/vminitd" $(INSTALL_DIR)/
-	@install "$(BUILD_BIN_DIR)/vmexec" $(INSTALL_DIR)/
 
 .PHONY: linux-sdk
 # Installs the Static Linux SDK into the active Swift toolchain. Used inside
@@ -100,5 +98,4 @@ linux-sdk:
 clean:
 	@echo Cleaning the vminitd build files...
 	@rm -f ./bin/vminitd
-	@rm -f ./bin/vmexec
 	@rm -rf .build $(SCRATCH_PATH)

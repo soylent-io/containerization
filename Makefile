@@ -375,7 +375,7 @@ endif
 # variables so `vminitd` (compile only) and `init` (compile + build the initfs
 # in a single container run) don't duplicate the command.
 VMINITD_BUILD_CMD = make -C vminitd BUILD_CONFIGURATION=$(BUILD_CONFIGURATION) WARNINGS_AS_ERRORS=$(WARNINGS_AS_ERRORS)
-INITFS_BUILD_CMD = ./scripts/build-initfs.sh --vminitd vminitd/bin/vminitd --vmexec vminitd/bin/vmexec --ext4 bin/initfs.ext4 --tar bin/init.rootfs.tar.gz $(if $(wildcard $(RUNC_BIN)),--runc $(RUNC_BIN))
+INITFS_BUILD_CMD = ./scripts/build-initfs.sh --vminitd vminitd/bin/vminitd --ext4 bin/initfs.ext4 --tar bin/init.rootfs.tar.gz $(if $(wildcard $(RUNC_BIN)),--runc $(RUNC_BIN))
 
 .PHONY: init
 ifeq ($(UNAME_S),Darwin)
@@ -411,12 +411,12 @@ init-image:
 
 .PHONY: vminitd
 ifeq ($(UNAME_S),Darwin)
-# On macOS, vminitd/vmexec are static musl Linux binaries. Rather than
+# On macOS, vminitd is a static musl Linux binary. Rather than
 # cross-compiling on the host (which used to require Swiftly + the Static
-# Linux SDK via `make cross-prep`), build them inside the Linux dev container
+# Linux SDK via `make cross-prep`), build it inside the Linux dev container
 # via `linux_run` — the same model `build-cloud-hypervisor` uses. The dev
 # image bakes in the Static Linux SDK, and the /workspace mount makes the
-# resulting binaries visible on the host at vminitd/bin/.
+# resulting binary visible on the host at vminitd/bin/.
 vminitd:
 	@mkdir -p ./bin
 	$(call linux_run,$(VMINITD_BUILD_CMD))
