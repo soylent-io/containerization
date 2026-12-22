@@ -94,18 +94,16 @@ extension Vminitd: VirtualMachineAgent {
     /// Perform the standard guest setup necessary for vminitd to be able to
     /// run containers.
     public func standardSetup() async throws {
-        try await up(name: "lo")
-
-        try await setenv(key: "PATH", value: LinuxProcessConfiguration.defaultPath)
-
         // Vminitd mounts /proc, /sys, /sys/fs/cgroup and /run automatically.
-        let mounts: [ContainerizationOCI.Mount] = [
-            .init(type: "tmpfs", source: "tmpfs", destination: "/tmp"),
-            .init(type: "devpts", source: "devpts", destination: "/dev/pts", options: ["gid=5", "mode=620", "ptmxmode=666"]),
-        ]
-        for mount in mounts {
-            try await self.mount(mount)
-        }
+        try await runConcurrently([
+            { try await up(name: "lo") },
+            { try await setenv(key: "PATH", value: LinuxProcessConfiguration.defaultPath) },
+            { try await mount(.init(type: "tmpfs", source: "tmpfs", destination: "/tmp")) },
+            {
+                try await mount(
+                    .init(type: "devpts", source: "devpts", destination: "/dev/pts", options: ["gid=5", "mode=620", "ptmxmode=666"]))
+            },
+        ])
     }
 
     public func writeFile(path: String, data: Data, flags: WriteFileFlags, mode: UInt32) async throws {
