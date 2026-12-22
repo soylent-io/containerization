@@ -128,7 +128,7 @@ guest's architecture: x86_64 for Intel Macs.
 
 4. **System packages:** `e2fsprogs` for the initfs (without root, `scripts/build-initfs.sh` uses
    `mke2fs -d` instead of a loop mount), and the kernel toolchain: `gcc`, `make`, `flex`,
-   `bison`, `bc`, `libelf-dev`, `libssl-dev`, `curl`.
+   `bison`, `bc`, `lz4`, `libelf-dev`, `libssl-dev`, `curl`.
 
 Check: `ssh HOST 'sh -c ". ~/.acola/env/profile && swift --version && swift sdk list"'`.
 

@@ -14,6 +14,7 @@ RUN apt-get update && apt-get install -y \
     gcc-x86-64-linux-gnu \
     git \
     libncurses-dev \
+    lz4 \
     make \
     openssl \
     python-is-python3 \
