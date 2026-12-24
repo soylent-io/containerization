@@ -26,6 +26,9 @@ public struct Kernel: Sendable, Codable {
         public static let kernelDefaults = [
             "console=hvc0",
             "tsc=reliable",
+            // The kernel puts this in vminitd's environment. Its allocator then takes memory as it needs it, instead of
+            // a large block of huge pages at once, which saves about 30 MB per VM.
+            "MIMALLOC_ARENA_EAGER_COMMIT=0",
         ]
 
         /// Adds the debug argument to the kernel commandline.
