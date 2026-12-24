@@ -708,7 +708,7 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
 
             #if os(Linux)
             do {
-                try mnt.mount(createWithPerms: 0o755)
+                try await Self.mountRetryingHotplugImage(mnt, request: request, log: log)
             } catch {
                 // A hot-plugged virtio device (virtio-blk / virtio-fs) may not
                 // be enumerated by the guest yet when the host issues this
@@ -758,9 +758,36 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
                 metadata: [
                     "error": "\(error)"
                 ])
-            throw RPCError(code: .internalError, message: "mount", cause: error)
+            throw RPCError(code: .internalError, message: "failed to mount \(request.source) on \(request.destination): \(error)", cause: error)
         }
     }
+
+    #if os(Linux)
+    /// Mounts, and tries again if it's a disk image that VZ just shared with the running VM. The host's share is
+    /// already changed by now, but for a moment opening a file in it can fail with EACCES, also after it worked once.
+    private static func mountRetryingHotplugImage(
+        _ mount: ContainerizationOS.Mount, request: Com_Apple_Containerization_Sandbox_V3_MountRequest, log: Logger
+    ) async throws {
+        // `VZVirtioFSHotplug.guestRoot`
+        let isHotplugImage = request.source.hasPrefix("/run/hotplug/") && request.options.contains("loop")
+        let start = ContinuousClock.now
+        var retried = false
+        while true {
+            do {
+                try mount.mount(createWithPerms: 0o755)
+                break
+            } catch ContainerizationOS.Mount.Error.errno(let code, _)
+                where isHotplugImage && (code == EACCES || code == ENOENT) && ContinuousClock.now - start < .seconds(10)
+            {
+                retried = true
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        if retried {
+            log.info("mount: waited for the share", metadata: ["source": "\(request.source)", "time": "\(ContinuousClock.now - start)"])
+        }
+    }
+    #endif
 
     public func filesystemOperation(request: Com_Apple_Containerization_Sandbox_V3_FilesystemOperationRequest, context: GRPCCore.ServerContext)
         async throws -> Com_Apple_Containerization_Sandbox_V3_FilesystemOperationResponse
