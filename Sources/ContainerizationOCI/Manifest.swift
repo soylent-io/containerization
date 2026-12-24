@@ -31,6 +31,7 @@ public struct Manifest: Codable, Sendable {
     public let config: Descriptor
 
     /// `layers` is an indexed list of layers referenced by the manifest.
+    /// `null` is decoded as an empty list: BuildKit writes it for an image without layers.
     public let layers: [Descriptor]
 
     /// `annotations` contains arbitrary metadata for the image manifest.
@@ -53,5 +54,16 @@ public struct Manifest: Codable, Sendable {
         self.annotations = annotations
         self.subject = subject
         self.artifactType = artifactType
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        self.mediaType = try container.decodeIfPresent(String.self, forKey: .mediaType)
+        self.config = try container.decode(Descriptor.self, forKey: .config)
+        self.layers = try container.decodeNil(forKey: .layers) ? [] : container.decode([Descriptor].self, forKey: .layers)
+        self.annotations = try container.decodeIfPresent([String: String].self, forKey: .annotations)
+        self.subject = try container.decodeIfPresent(Descriptor.self, forKey: .subject)
+        self.artifactType = try container.decodeIfPresent(String.self, forKey: .artifactType)
     }
 }

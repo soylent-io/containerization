@@ -76,11 +76,18 @@ public struct Rootfs: Codable, Sendable {
     public let type: String
 
     /// diffIDs is an array of layer content hashes (DiffIDs), in order from bottom-most to top-most.
+    /// `null` is decoded as an empty list, like a manifest's `layers`.
     public let diffIDs: [String]
 
     public init(type: String, diffIDs: [String]) {
         self.type = type
         self.diffIDs = diffIDs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.type = try container.decode(String.self, forKey: .type)
+        self.diffIDs = try container.decodeNil(forKey: .diffIDs) ? [] : container.decode([String].self, forKey: .diffIDs)
     }
 }
 
