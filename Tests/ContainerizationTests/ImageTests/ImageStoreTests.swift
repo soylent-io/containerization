@@ -20,6 +20,8 @@ import ContainerizationArchive
 import ContainerizationError
 import ContainerizationExtras
 import ContainerizationOCI
+import ContainerizationOS
+import Crypto
 import Foundation
 import Testing
 
@@ -73,6 +75,46 @@ public class ImageStoreTests: ContainsAuth {
 
         let tempFile = self.dir.appending(path: "export.tar")
         try await self.store.save(references: [imageReference, expectedLoadedImage], out: tempFile)
+    }
+
+    /// BuildKit writes `"layers": null` for a `FROM scratch` image with only metadata.
+    @Test func imageWithNullLayers() async throws {
+        let layout = FileManager.default.uniqueTemporaryDirectory(create: true)
+        defer { try? FileManager.default.removeItem(at: layout) }
+        let blobs = layout.appending(path: "blobs/sha256")
+        try FileManager.default.createDirectory(at: blobs, withIntermediateDirectories: true)
+        /// Writes a blob and returns the fields of its descriptor.
+        func add(_ json: String, _ mediaType: String) throws -> String {
+            let data = Data(json.utf8)
+            let digest = SHA256.hash(data: data)
+            try data.write(to: blobs.appending(path: digest.encoded))
+            return #""mediaType":"\#(mediaType)","digest":"\#(digest.digestString)","size":\#(data.count)"#
+        }
+        let config = try add(
+            #"{"architecture":"amd64","os":"linux","config":{"Labels":{"a":"b"}},"rootfs":{"type":"layers","diff_ids":null}}"#,
+            MediaTypes.imageConfig)
+        let manifest = try add(
+            #"{"schemaVersion":2,"mediaType":"\#(MediaTypes.imageManifest)","config":{\#(config)},"layers":null}"#,
+            MediaTypes.imageManifest)
+        let index = try add(
+            #"{"schemaVersion":2,"manifests":[{\#(manifest),"platform":{"architecture":"amd64","os":"linux"}}]}"#,
+            MediaTypes.index)
+        let reference = "registry.local/null-layers:latest"
+        try Data(#"{"imageLayoutVersion":"1.0.0"}"#.utf8).write(to: layout.appending(path: "oci-layout"))
+        try Data(#"{"schemaVersion":2,"manifests":[{\#(index),"annotations":{"org.opencontainers.image.ref.name":"\#(reference)"}}]}"#.utf8)
+            .write(to: layout.appending(path: "index.json"))
+
+        let platform = Platform(arch: "amd64", os: "linux")
+        let image = try #require(try await store.load(from: layout).first)
+        try await store.cleanUpOrphanedBlobs()
+        #expect(try await image.config(for: platform).config?.labels == ["a": "b"])
+        #expect(try await image.manifest(for: platform).layers.isEmpty)
+
+        let disk = dir.appending(path: "null-layers.ext4")
+        _ = try await EXT4Unpacker(capacityInBytes: 16.mib()).unpack(image, for: platform, at: disk)
+        #expect(FileManager.default.fileExists(atPath: disk.path))
+
+        try await store.save(references: [reference], out: dir.appending(path: "null-layers.tar"))
     }
 
     @Test(.disabled("External users cannot push images, disable while we find a better solution"))

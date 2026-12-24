@@ -123,6 +123,20 @@ struct DescriptorDecodingTests {
         }
     }
 
+    @Test func decodesNullLayersAsEmpty() throws {
+        func manifest(_ layers: String) -> String {
+            """
+            {"schemaVersion":2,
+             "config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"\(Self.valid)","size":2}\(layers)}
+            """
+        }
+        #expect(try decode(Manifest.self, manifest(",\"layers\":null")).layers.isEmpty)
+        #expect(throws: DecodingError.self) { try decode(Manifest.self, manifest("")) }
+
+        #expect(try decode(Rootfs.self, #"{"type":"layers","diff_ids":null}"#).diffIDs.isEmpty)
+        #expect(throws: DecodingError.self) { try decode(Rootfs.self, #"{"type":"layers"}"#) }
+    }
+
     @Test func roundTripsThroughEncoder() throws {
         let descriptor = Descriptor(
             mediaType: MediaTypes.imageManifest,
