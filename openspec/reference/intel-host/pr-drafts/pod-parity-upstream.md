@@ -8,6 +8,6 @@ Known issue: pod `copyIn`/`copyOut` don't hold the pod lock (like `filesystemOpe
 ## Testing
 
 - `make containerization` and `make swift-fmt-check` pass.
-- New integration test `pod copy and pause` (also checks that a copy into a paused pod fails). It and the container copy tests pass on an Intel Mac (macOS 26), on the soylent-io fork's `intel-host` branch, which has the same change.
+- New integration test `pod copy and pause` (also checks that a copy into a paused pod fails). It and the container copy tests pass on an Intel Mac (macOS 26), on the soylent-io fork's `socktainer` branch, which has the same change.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

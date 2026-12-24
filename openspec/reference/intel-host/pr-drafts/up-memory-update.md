@@ -13,6 +13,6 @@ The balloon takes the memory from the guest, but whether macOS frees it depends 
 ## Testing
 
 - Builds with `-warnings-as-errors` against Containerization with #1000 and the memory-limit change; unit tests pass; `swift format lint` passes.
-- On an Intel Mac (macOS 26), on the soylent-io fork's `intel-host` branch, which has the same change: the CLI integration suite passes in full (420 tests), including `TestCLIUpdateCommand` and `TestCLINetworkContainer`. Not run on Apple silicon.
+- On an Intel Mac (macOS 26), on the soylent-io fork's `socktainer` branch, which has the same change: the CLI integration suite passes in full (420 tests), including `TestCLIUpdateCommand` and `TestCLINetworkContainer`. Not run on Apple silicon.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

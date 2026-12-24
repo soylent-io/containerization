@@ -168,8 +168,8 @@ Marks as in `README.md`.
   succeeded [v: `gh api -X DELETE`, twice].
 - **F-cache-tag-scope** — a run restores caches only from its own ref or the default branch,
   so tag-only runs never reuse each other's caches [i: GitHub cache access rules; v: the
-  first tag run after `intel-host` became the default branch hit the caches its push saved].
-  Hence `intel-host` is the fork's default branch, and pushes to it build without publishing.
+  first tag run after `socktainer` became the default branch hit the caches its push saved].
+  Hence `socktainer` is the fork's default branch, and pushes to it build without publishing.
 - **F-cache-sdk-mtime** — the `vminitd` cache was restored on exact keys but saved nothing
   (≈370 s per arch against ≈390–430 s uncached): every module, external packages included, was
   recompiled. Cause: `swift sdk install` on each run gives the Static Linux SDK fresh mtimes,

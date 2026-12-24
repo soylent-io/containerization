@@ -8,6 +8,6 @@ Follow-up to #<pod-container-restart>, stacked on it: make a container's stop an
 ## Testing
 
 - `make containerization` with `-warnings-as-errors` and `make swift-fmt-check` pass; unit tests pass, including the new `BundleTests.deleteIsIdempotent`.
-- New integration test `pod stop container kills its execs` (shared PID namespace, an exec with a background child) passes on an Intel Mac (macOS 26), with the pod integration tests, on the soylent-io fork's `intel-host` branch.
+- New integration test `pod stop container kills its execs` (shared PID namespace, an exec with a background child) passes on an Intel Mac (macOS 26), with the pod integration tests, on the soylent-io fork's `socktainer` branch.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

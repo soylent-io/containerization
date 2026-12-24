@@ -9,6 +9,6 @@ Renaming a running container needs an internal id separate from the name (bundle
 ## Testing
 
 - New unit tests (hostname and alias rules, bundle relocation, service rename and its errors, recovery at start); the unit tests pass. Builds with `-warnings-as-errors`.
-- New CLI integration test `TestCLIRename`; it and the full suite pass on the soylent-io fork's `intel-host` branch, which has the same feature (on an Intel Mac).
+- New CLI integration test `TestCLIRename`; it and the full suite pass on the soylent-io fork's `socktainer` branch, which has the same feature (on an Intel Mac).
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

@@ -8,7 +8,7 @@ So `container network create X` right after `container network delete X` fails w
 
 - Reproduced with a plain launchd job whose SIGTERM handler sleeps 2 s: `bootout` returned after 0.04 s, `print` still found the job, and an immediate `bootstrap` failed with status 5.
 - New unit test for the wait; the unit tests pass. Builds with `-warnings-as-errors`.
-- The container CLI integration suite passes in full (420 tests) on the soylent-io fork's `intel-host` branch, which has the same change.
-- Found while testing on an Intel Mac (soylent-io/container fork, `intel-host` branch).
+- The container CLI integration suite passes in full (420 tests) on the soylent-io fork's `socktainer` branch, which has the same change.
+- Found while testing on an Intel Mac (soylent-io/container fork, `socktainer` branch).
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

@@ -12,7 +12,7 @@ Behaviour change: `ClusterHelper.execCapture` and `runProbe` pass one handle as 
 - `ContainerXPCTests`: `set` leaves a `FileHandle` open; `send(_:handingOff:)` leaves handles open on a connection failure and on an error reply, and closes them on success.
 - `StdioHandOffTests`: a failed `bootstrap` or `createProcess` leaves the caller's stdio open.
 - The unit tests pass; builds with `-warnings-as-errors`. With the old `XPCMessage.swift`, 4 of the 5 failure-path tests fail.
-- The container CLI integration suite passes on the soylent-io fork's `intel-host` branch, which has the same change (423 tests in 59 suites, on an Intel Mac).
+- The container CLI integration suite passes on the soylent-io fork's `socktainer` branch, which has the same change (423 tests in 59 suites, on an Intel Mac).
 - Found by a Docker API server built on `container`, which retries failed calls with the same stdio.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

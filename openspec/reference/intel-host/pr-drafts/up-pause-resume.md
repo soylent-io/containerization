@@ -15,6 +15,6 @@ The first user is [socktainer](https://github.com/socktainer/socktainer), a Dock
 
 - With a local edit to apple/containerization#1051: `make container`, `make swift-fmt-check` and the unit tests pass.
 - On an Intel Mac (macOS 26), the Containerization integration tests from #1051 pass: exec, statistics, init output, `wait` and the guest clock after resume, and stop while paused.
-- The container CLI integration suite passes in full (420 tests, including the pause tests) on the soylent-io fork's `intel-host` branch, which has the same change.
+- The container CLI integration suite passes in full (420 tests, including the pause tests) on the soylent-io fork's `socktainer` branch, which has the same change.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

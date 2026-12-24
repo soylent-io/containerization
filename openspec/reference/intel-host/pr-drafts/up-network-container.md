@@ -16,7 +16,7 @@ The first user is [socktainer](https://github.com/socktainer/socktainer), a Dock
 ## Testing
 
 - With local edits to the apple/containerization PRs above: `make container`, `make swift-fmt-check` and the unit tests pass.
-- New integration tests `TestCLINetworkContainer`: the joined container sees the target's listening socket and address, pause and delete are refused, and stopping the target stops it; published ports and a stopped target are refused. They pass on an Intel Mac (macOS 26), on the soylent-io fork's `intel-host` branch, which has the same change, and so does the rest of the CLI integration suite (420 tests).
+- New integration tests `TestCLINetworkContainer`: the joined container sees the target's listening socket and address, pause and delete are refused, and stopping the target stops it; published ports and a stopped target are refused. They pass on an Intel Mac (macOS 26), on the soylent-io fork's `socktainer` branch, which has the same change, and so does the rest of the CLI integration suite (420 tests).
 
 Known limits: a stopped joined container can't be started again while its target runs (`LinuxPod` keeps stopped containers), and stopping the target kills joined containers without their own stop signal.
 

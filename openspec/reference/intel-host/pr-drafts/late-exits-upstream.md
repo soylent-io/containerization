@@ -7,6 +7,6 @@ An auto-remove container that fails to start is now removed by the API server.
 
 ## Testing
 
-- The unit tests pass, but none covers this: the service has no fake runtime here. On the soylent-io fork's `intel-host` branch, which has the same fixes, unit tests with a fake runtime cover the container part, and the CLI integration suite passes on an Intel Mac.
+- The unit tests pass, but none covers this: the service has no fake runtime here. On the soylent-io fork's `socktainer` branch, which has the same fixes, unit tests with a fake runtime cover the container part, and the CLI integration suite passes on an Intel Mac.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

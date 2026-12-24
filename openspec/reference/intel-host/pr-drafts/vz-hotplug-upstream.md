@@ -17,6 +17,6 @@ The first user is apple/container: `container run --network container:<id>` runs
 ## Testing
 
 - `make containerization`, `make swift-fmt-check` and the unit tests pass.
-- The pod hotplug integration tests pass on an Intel Mac (macOS 26), on the soylent-io fork's `intel-host` branch, which has the same change; the whole containerization integration suite passes there. Not run on Apple silicon.
+- The pod hotplug integration tests pass on an Intel Mac (macOS 26), on the soylent-io fork's `socktainer` branch, which has the same change; the whole containerization integration suite passes there. Not run on Apple silicon.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

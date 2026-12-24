@@ -5,7 +5,7 @@ The wrappers now keep the cause's code when the cause is a `ContainerizationErro
 ## Testing
 
 - New unit tests for the wrapper; the unit tests pass. Builds with `-warnings-as-errors`.
-- The container CLI integration suite passes on the soylent-io fork's `intel-host` branch, which has the same change (423 tests in 59 suites, on an Intel Mac).
+- The container CLI integration suite passes on the soylent-io fork's `socktainer` branch, which has the same change (423 tests in 59 suites, on an Intel Mac).
 - Found by a Docker API server built on `container`, which maps error codes to HTTP status.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

@@ -10,6 +10,6 @@ With the memory balloon from #1000, a caller can lower the limit and then shrink
 ## Testing
 
 - Builds with `-warnings-as-errors`; the unit tests and `swift format lint` pass.
-- `pod container memory limit` passes on an Intel Mac (macOS 26) on the soylent-io fork's `intel-host` branch, which has the same change. `main` doesn't run the integration suite on Intel yet (#1042); not run on Apple silicon.
+- `pod container memory limit` passes on an Intel Mac (macOS 26) on the soylent-io fork's `socktainer` branch, which has the same change. `main` doesn't run the integration suite on Intel yet (#1042); not run on Apple silicon.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

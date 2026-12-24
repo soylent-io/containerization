@@ -1,6 +1,6 @@
 # Upstream status
 
-Fork changes on `intel-host` and where each stands upstream. Checked 2026-12-24.
+Fork changes on `socktainer` and where each stands upstream. Checked 2026-12-24.
 
 Upstream PRs are capped at 3 open per author per repository, so prepared branches wait
 for a slot. "Queued" means a branch on the fork rebased onto `upstream/main`, with its PR

@@ -5,6 +5,6 @@ Wait up to a 60 s deadline instead of a fixed retry count. Once the VM has stopp
 ## Testing
 
 - `make containerization`, `make swift-fmt-check` and the unit tests pass.
-- The containerization integration suite passes on an Intel Mac (macOS 26) on the soylent-io fork's `intel-host` branch, which has the same change; there the container CLI integration suite also passes in full (420 tests) with it. Not run on Apple silicon.
+- The containerization integration suite passes on an Intel Mac (macOS 26) on the soylent-io fork's `socktainer` branch, which has the same change; there the container CLI integration suite also passes in full (420 tests) with it. Not run on Apple silicon.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
