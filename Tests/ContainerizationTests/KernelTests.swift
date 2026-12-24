@@ -27,7 +27,7 @@ final class KernelTests {
         let commandLine = Kernel.CommandLine(debug: false, panic: 0)
         let kernel = Kernel(path: .init(fileURLWithPath: ""), platform: .linuxArm, commandline: commandLine)
 
-        let expected = "console=hvc0 tsc=reliable panic=0"
+        let expected = "console=hvc0 tsc=reliable MIMALLOC_ARENA_EAGER_COMMIT=0 panic=0"
         let cmdline = kernel.commandLine.kernelArgs.joined(separator: " ")
         #expect(cmdline == expected)
     }
@@ -36,7 +36,7 @@ final class KernelTests {
         let cmdLine = Kernel.CommandLine(debug: true, panic: 0)
         let kernel = Kernel(path: .init(fileURLWithPath: ""), platform: .linuxArm, commandline: cmdLine)
 
-        let expected = "console=hvc0 tsc=reliable debug panic=0"
+        let expected = "console=hvc0 tsc=reliable MIMALLOC_ARENA_EAGER_COMMIT=0 debug panic=0"
         let cmdline = kernel.commandLine.kernelArgs.joined(separator: " ")
         #expect(cmdline == expected)
     }
@@ -44,7 +44,7 @@ final class KernelTests {
     @Test func kernelCommandLineInitWithDebugTrue() {
         let commandLine = Kernel.CommandLine(debug: true, panic: 5, initArgs: ["--verbose"])
 
-        #expect(commandLine.kernelArgs == ["console=hvc0", "tsc=reliable", "debug", "panic=5"])
+        #expect(commandLine.kernelArgs == ["console=hvc0", "tsc=reliable", "MIMALLOC_ARENA_EAGER_COMMIT=0", "debug", "panic=5"])
         #expect(commandLine.initArgs == ["--verbose"])
     }
 

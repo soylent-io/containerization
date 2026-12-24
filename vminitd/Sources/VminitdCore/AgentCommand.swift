@@ -114,6 +114,7 @@ public struct AgentCommand: AsyncParsableCommand {
             try mnt.mount(createWithPerms: 0o755)
         }
         try Binfmt.mount()
+        lowerFreeMemoryReserve(log)
 
         let cgManager = Cgroup2Manager(
             group: FilePath("/vminitd"),
@@ -195,6 +196,23 @@ public struct AgentCommand: AsyncParsableCommand {
         try command.start()
         let exitCode = try command.wait()
         log.info("child process exited with code: \(exitCode)")
+    }
+
+    /// Sets `vm.min_free_kbytes` to the kernel's default for a system without huge pages. With them, it keeps far more
+    /// memory free to have them ready: 44 MiB instead of 4 MiB in a 1 GiB VM.
+    private static func lowerFreeMemoryReserve(_ log: Logger) {
+        let path = "/proc/sys/vm/min_free_kbytes"
+        let memoryKiB = Double(ProcessInfo.processInfo.physicalMemory / 1024)
+        let reserve = Int(min(max((memoryKiB * 16).squareRoot(), 128), 262_144))
+        do {
+            let current = try String(contentsOfFile: path, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let current = Int(current), current > reserve else {
+                return
+            }
+            try "\(reserve)".write(toFile: path, atomically: false, encoding: .utf8)
+        } catch {
+            log.warning("failed to lower \(path): \(error)")
+        }
     }
 
     private static func adjustLimits(_ log: Logger) throws {
