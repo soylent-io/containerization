@@ -184,6 +184,17 @@ extension IntegrationSuite {
             try await pod.killContainer("c1", signal: .kill)
             try await pod.waitContainer("c1")
             try await pod.stop()
+
+            // Reports again in the pod's next VM.
+            try await pod.create()
+            for _ in 0..<60 where reporting.statistics.reports == 0 && reporting.statistics.stopReason == nil {
+                try await Task.sleep(for: .seconds(1))
+            }
+            let recreated = reporting.statistics
+            guard recreated.stopReason == nil, recreated.reports > 0, recreated.freedBytes < worked.freedBytes else {
+                throw IntegrationError.assert(msg: "\(id): recreated pod: \(recreated)")
+            }
+            try await pod.stop()
         } catch {
             try? await pod.stop()
             throw error

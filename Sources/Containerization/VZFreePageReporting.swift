@@ -26,7 +26,8 @@ import Synchronization
 import notify
 
 /// Lets the guest return memory it doesn't use to macOS on its own, without a balloon target. Append an
-/// instance to one VM's `extensions` before boot. Experimental, and only for machines set up for it.
+/// instance to the `extensions` of a pod or VM before boot, one for each. Experimental, and only for machines set
+/// up for it.
 ///
 /// It replaces the VM's memory balloon with a custom one that offers `VIRTIO_BALLOON_F_REPORTING`: Linux
 /// then reports free memory a few seconds after it's freed, and takes it back by writing to it. macOS
@@ -62,6 +63,7 @@ public final class VZFreePageReporting: VZInstanceExtension {
         self.logger = logger
     }
 
+    /// Of the VM configured last.
     public var statistics: Statistics {
         device.withLock { $0?.statistics } ?? .init()
     }
@@ -103,14 +105,10 @@ public final class VZFreePageReporting: VZInstanceExtension {
         guard let loader = config.bootLoader as? VZLinuxBootLoader else {
             throw ContainerizationError(.unsupported, message: "free page reporting needs a Linux boot loader")
         }
-        try device.withLock {
-            guard $0 == nil else {
-                throw ContainerizationError(.invalidState, message: "free page reporting is already used by another VM")
-            }
-            let balloon = ReportingBalloon(memorySize: config.memorySize, logger: logger)
-            try PrivateVirtualization.addBalloon(to: config, delegate: balloon, queue: balloon.queue)
-            $0 = balloon
-        }
+        // A new one each time: a pod can be created again after it stopped.
+        let balloon = ReportingBalloon(memorySize: config.memorySize, logger: logger)
+        try PrivateVirtualization.addBalloon(to: config, delegate: balloon, queue: balloon.queue)
+        device.withLock { $0 = balloon }
         // The built-in balloon's pages are freed by replacing memory under the VM, which this device wouldn't see.
         config.memoryBalloonDevices = []
         // First, since arguments after "--" go to init.
