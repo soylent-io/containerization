@@ -82,9 +82,11 @@ package final class MemoryMonitor: Sendable {
 
         // Read initial state
         var highCountMax: UInt64 = 0
+        var oomCount: UInt64 = 0
         do {
             let events = try cgroupManager.getMemoryEvents()
             highCountMax = events.high
+            oomCount = events.oom + events.oomKill
         } catch {
             throw Error.readMemoryEvents(error: error)
         }
@@ -118,7 +120,9 @@ package final class MemoryMonitor: Sendable {
                     onThresholdExceeded(currentUsage, events.high)
                 }
 
-                if events.oom > 0 || events.oomKill > 0 {
+                // The counters only grow, and other events change the file too.
+                if events.oom + events.oomKill > oomCount {
+                    oomCount = events.oom + events.oomKill
                     logger.error(
                         "OOM events detected",
                         metadata: [

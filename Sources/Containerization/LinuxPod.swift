@@ -1008,8 +1008,7 @@ extension LinuxPod {
 
                     try await runConcurrently(steps)
 
-                    // Start up unix socket relays for each container. On their own, as vminitd
-                    // clears its umask while it binds a socket.
+                    // Start up unix socket relays for each container.
                     for (_, container) in containers {
                         for socket in container.config.sockets {
                             try await self.relayUnixSocket(
