@@ -192,7 +192,9 @@ private final class ReportingBalloon: NSObject, @unchecked Sendable {
             let element = unsafeBitCast(object, to: (any PrivateVirtualization.Element).self)
             let handled = queue.queueIndex() < Self.inflateAndDeflateQueues || autoreleasepool { free(element) }
             guard handled else {
-                // The pages may still be being freed: the guest must not get them back.
+                // The pages may still be being freed: the guest must not get them back. Virtualization raises an
+                // exception when an element is deallocated that wasn't returned, so this one never is.
+                _ = Unmanaged.passRetained(object)
                 return
             }
             element.returnToQueue()
