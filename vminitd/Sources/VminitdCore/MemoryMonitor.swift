@@ -28,6 +28,8 @@ import Glibc
 
 package final class MemoryMonitor: Sendable {
     private static let inotifyEventSize = 0x10
+    /// The shortest time between two calls of `onThresholdExceeded`.
+    private static let reportInterval: Duration = .seconds(60)
 
     private let cgroupManager: Cgroup2Manager
     private let threshold: UInt64
@@ -80,13 +82,16 @@ package final class MemoryMonitor: Sendable {
 
         // Read initial state
         var highCountMax: UInt64 = 0
+        var oomCount: UInt64 = 0
         do {
             let events = try cgroupManager.getMemoryEvents()
             highCountMax = events.high
+            oomCount = events.oom + events.oomKill
         } catch {
             throw Error.readMemoryEvents(error: error)
         }
 
+        var lastReport: ContinuousClock.Instant?
         let bufSize = Self.inotifyEventSize * 10
         var buffer = [UInt8](repeating: 0, count: bufSize)
         while true {
@@ -104,8 +109,10 @@ package final class MemoryMonitor: Sendable {
             do {
                 let events = try cgroupManager.getMemoryEvents()
 
-                if events.high > highCountMax {
+                let now = ContinuousClock.now
+                if events.high > highCountMax, lastReport.map({ now - $0 >= Self.reportInterval }) ?? true {
                     highCountMax = events.high
+                    lastReport = now
 
                     let stats = try cgroupManager.stats(.memory)
                     let currentUsage = stats.memory?.usage ?? 0
@@ -113,7 +120,9 @@ package final class MemoryMonitor: Sendable {
                     onThresholdExceeded(currentUsage, events.high)
                 }
 
-                if events.oom > 0 || events.oomKill > 0 {
+                // The counters only grow, and other events change the file too.
+                if events.oom + events.oomKill > oomCount {
+                    oomCount = events.oom + events.oomKill
                     logger.error(
                         "OOM events detected",
                         metadata: [
