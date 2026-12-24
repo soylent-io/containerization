@@ -2205,11 +2205,26 @@ extension LinuxPod {
     public func setContainerMemoryLimit(_ containerID: String, bytes: UInt64) async throws {
         try await self.state.withLock { state in
             let vm = try state.startedContainerVM(containerID, "setContainerMemoryLimit")
-            let path = "/sys/fs/cgroup\(Self.cgroupsPath(containerID, podID: self.id))/memory.max"
-            try await vm.withAgent { agent in
-                try await agent.writeFile(path: path, data: Data("\(bytes)".utf8), flags: .init(), mode: 0)
-            }
+            try await self.writeCgroupFile("memory.max", of: containerID, value: bytes, vm: vm)
         }
+    }
+
+    private func writeCgroupFile(_ name: String, of containerID: String, value: UInt64, vm: any VirtualMachineInstance) async throws {
+        let path = "/sys/fs/cgroup\(Self.cgroupsPath(containerID, podID: self.id))/\(name)"
+        try await vm.withAgent { agent in
+            try await agent.writeFile(path: path, data: Data("\(value)".utf8), flags: .init(), mode: 0)
+        }
+    }
+
+    /// Ask the kernel to reclaim `bytes` of a started container's memory (its
+    /// cgroup's `memory.reclaim`), file cache first. Without swap it can't take
+    /// anything else than file cache and kernel caches. Throws if it reclaimed
+    /// less than asked. It blocks a thread of the guest agent meanwhile, so
+    /// reclaim a lot in steps.
+    public func reclaimContainerMemory(_ containerID: String, bytes: UInt64) async throws {
+        let vm = try await self.startedContainerVM(containerID, "reclaimContainerMemory")
+        // Slow, so without the state lock.
+        try await self.writeCgroupFile("memory.reclaim", of: containerID, value: bytes, vm: vm)
     }
 
     /// Copy a file or directory from the host into a started container.

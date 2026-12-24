@@ -397,6 +397,8 @@ all: init
 release: BUILD_CONFIGURATION = release
 release: all
 
+VZ_ENTITLEMENTS ?= signing/vz.entitlements
+
 .PHONY: containerization
 containerization:
 	@echo Building containerization binaries...
@@ -409,8 +411,8 @@ containerization:
 	@install "$(BUILD_BIN_DIR)/containerization-integration" ./bin/
 ifeq ($(UNAME_S),Darwin)
 	@echo Signing containerization binaries...
-	@codesign --force --sign - --timestamp=none --entitlements=signing/vz.entitlements bin/cctl
-	@codesign --force --sign - --timestamp=none --entitlements=signing/vz.entitlements bin/containerization-integration
+	@codesign --force --sign - --timestamp=none --entitlements=$(VZ_ENTITLEMENTS) bin/cctl
+	@codesign --force --sign - --timestamp=none --entitlements=$(VZ_ENTITLEMENTS) bin/containerization-integration
 endif
 
 # Shell fragments run inside the Linux dev container (see linux_run). Kept as

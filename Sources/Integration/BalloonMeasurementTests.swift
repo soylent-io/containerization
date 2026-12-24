@@ -43,20 +43,7 @@ extension IntegrationSuite {
         try await pod.startContainer("c1")
 
         func guest(_ cmd: String) async throws -> String {
-            let buffer = BufferWriter()
-            let exec = try await pod.execInContainer("c1", processID: UUID().uuidString) { config in
-                config.arguments = ["/bin/sh", "-c", cmd]
-                config.stdout = buffer
-                config.stderr = buffer
-            }
-            try await exec.start()
-            let status = try await exec.wait()
-            try await exec.delete()
-            let output = String(decoding: buffer.data, as: UTF8.self)
-            guard status.exitCode == 0 else {
-                throw IntegrationError.assert(msg: "'\(cmd)' exited \(status.exitCode): \(output)")
-            }
-            return output
+            try await runInGuest(pod, cmd)
         }
         func report(_ step: String) async throws {
             let probe = Process()
@@ -108,6 +95,99 @@ extension IntegrationSuite {
         try await pod.killContainer("c1", signal: .kill)
         try await pod.waitContainer("c1")
         try await pod.stop()
+    }
+
+    /// Two VMs report free pages at once while their workloads check file contents. The second has memory
+    /// above 4 GiB. Skipped where free page reporting isn't available:
+    /// build with `VZ_ENTITLEMENTS=signing/vz-private.entitlements`.
+    func testFreePageReporting() async throws {
+        do {
+            try VZFreePageReporting.checkAvailability()
+        } catch {
+            throw SkipTest(reason: "\(error)")
+        }
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for mib: UInt64 in [1024, 4096] {
+                group.addTask { try await self.reportFreePages(mib: mib) }
+            }
+            try await group.waitForAll()
+        }
+    }
+
+    /// Runs a shell script in container `c1`, returns its output and throws if it fails.
+    @discardableResult
+    private func runInGuest(_ pod: LinuxPod, _ script: String) async throws -> String {
+        let buffer = BufferWriter()
+        let exec = try await pod.execInContainer("c1", processID: UUID().uuidString) { config in
+            config.arguments = ["/bin/sh", "-c", script]
+            config.stdout = buffer
+            config.stderr = buffer
+        }
+        try await exec.start()
+        let status = try await exec.wait()
+        try await exec.delete()
+        let output = String(decoding: buffer.data, as: UTF8.self)
+        guard status.exitCode == 0 else {
+            throw IntegrationError.assert(msg: "\(pod.id): '\(script)' exited \(status.exitCode): \(output)")
+        }
+        return output
+    }
+
+    private func reportFreePages(mib: UInt64) async throws {
+        let memory: UInt64 = mib.mib()
+        let id = "test-free-page-reporting-\(mib)"
+        let bs = try await bootstrap(id)
+        let reporting = VZFreePageReporting(order: 0)
+        let pod = try LinuxPod(id, vmm: bs.vmm, vm: VMResources(cpus: 4, memoryInBytes: memory)) { config in
+            config.bootLog = bs.bootLog
+            config.extensions.append(reporting)
+        }
+        try await pod.addContainer("c1", rootfs: bs.rootfs) { config in
+            config.memoryInBytes = memory
+            config.process.arguments = ["/bin/sleep", "1000"]
+            config.mounts.append(.any(type: "tmpfs", source: "tmpfs", destination: "/work", options: ["size=90%"]))
+        }
+        do {
+            try await pod.create()
+            try await pod.startContainer("c1")
+            // Fill most of the RAM, free it, and give the guest time to report it.
+            try await runInGuest(pod, "set -e; dd if=/dev/zero of=/work/fill bs=1M count=\(mib * 3 / 4) 2>/dev/null; rm /work/fill")
+            let expected = memory / 2
+            for _ in 0..<60 where reporting.statistics.freedBytes < expected && reporting.statistics.stopReason == nil {
+                try await Task.sleep(for: .seconds(1))
+            }
+            let filled = reporting.statistics
+            guard filled.stopReason == nil, filled.freedBytes >= expected else {
+                throw IntegrationError.assert(msg: "\(id): expected \(expected) bytes freed, got \(filled)")
+            }
+            // Reuse reported pages, and free more, while others are being reported.
+            try await runInGuest(
+                pod,
+                """
+                set -e
+                worker() {
+                    for round in $(seq 1 15); do
+                        dd if=/dev/urandom of=/work/a$1 bs=1M count=$((20 + round)) 2>/dev/null
+                        cp /work/a$1 /work/b$1; sleep 1
+                        cmp /work/a$1 /work/b$1; rm /work/a$1
+                        cp /work/b$1 /work/c$1; cmp /work/b$1 /work/c$1; rm /work/b$1 /work/c$1
+                    done
+                }
+                worker 1 & one=$!; worker 2 & two=$!; worker 3 & three=$!
+                wait $one; wait $two; wait $three
+                """)
+            let worked = reporting.statistics
+            print("\(id): \(worked)")
+            guard worked.stopReason == nil, worked.freedBytes > filled.freedBytes else {
+                throw IntegrationError.assert(msg: "\(id): reporting stalled: \(worked)")
+            }
+            try await pod.killContainer("c1", signal: .kill)
+            try await pod.waitContainer("c1")
+            try await pod.stop()
+        } catch {
+            try? await pod.stop()
+            throw error
+        }
     }
 }
 
