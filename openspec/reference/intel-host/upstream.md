@@ -1,6 +1,6 @@
 # Upstream status
 
-Fork changes on `intel-host` and where each stands upstream. Checked 2026-12-21.
+Fork changes on `intel-host` and where each stands upstream. Checked 2026-12-24.
 
 Upstream PRs are capped at 3 open per author per repository, so prepared branches wait
 for a slot. "Queued" means a branch on the fork rebased onto `upstream/main`, with its PR
@@ -22,6 +22,14 @@ description in [`pr-drafts/`](pr-drafts/) (named after the branch). Branches on
 | `LinuxPod.removeContainer`: re-add a stopped container's ID | 5e7b496 | queued: [`pod-container-restart`](pr-drafts/pod-container-restart.md) |
 | Safe-to-retry container stop and delete in the guest | 5e7b496 | queued: [`pod-failure-hardening`](pr-drafts/pod-failure-hardening.md), stacked on `pod-container-restart` |
 | Looser `waitAsync` pool-responsiveness bound (test flake) | 8519a90 | queued: [`wait-async-test-flake`](pr-drafts/wait-async-test-flake.md) |
+| `"layers": null` and `"diff_ids": null` in image manifests | e8596bc | queued: [`null-layers-upstream`](pr-drafts/null-layers-upstream.md) |
+| `vminitd`: umask race, repeated memory log messages | cb6122b, ed7a88a | queued: [`vminitd-fixes-upstream`](pr-drafts/vminitd-fixes-upstream.md) |
+| Guest time set as soon as the agent connects | a25addc | queued: [`agent-time-upstream`](pr-drafts/agent-time-upstream.md) |
+| About 30 MB less memory per VM: no huge pages for `vminitd`, smaller free-memory reserve | 705c9fb | queued: [`guest-memory-upstream`](pr-drafts/guest-memory-upstream.md) |
+| `vmexec` runs from the `vminitd` binary | 6fb9e10 | queued: [`single-guest-binary`](pr-drafts/single-guest-binary.md) |
+| Free page reporting | 6847e77, 9951c4a (Intel, private API) | queued: [`free-page-reporting-upstream`](pr-drafts/free-page-reporting-upstream.md), a rewrite for macOS 27's public API on Apple silicon; not run with a VM yet. Related: [#1082](https://github.com/apple/containerization/issues/1082) |
+| Concurrent guest setup | 4bcbb7e | not prepared: conflicts with upstream's `LinuxPod` |
+| Timeout for container statistics | 158f1f5 | not prepared |
 | Kernel 6.18.67 build | — | [#1046](https://github.com/apple/containerization/pull/1046) closed |
 
 Fork only: Intel CI and its fixes, `README.x86_64.md`, `openspec/`.
@@ -34,13 +42,18 @@ Fork only: Intel CI and its fixes, `README.x86_64.md`, `openspec/`.
 | Cluster nodes request Rosetta only on arm64 hosts | 686813a7 | [#2631](https://github.com/apple/container/pull/2631) (added) |
 | vmnet bridge anchor and its fixes | 0b0841d8, a3a90f1f, e3810141, 07319bd9 | [#2633](https://github.com/apple/container/pull/2633) open, stacked on [#2357](https://github.com/apple/container/pull/2357) (not ours) |
 | Requested addresses for network attachments (`--ip`) | cd2d49f3 | [#2642](https://github.com/apple/container/pull/2642) open |
-| `container rename` for stopped containers | cf566ccb | queued: [`container-rename`](pr-drafts/container-rename.md) |
+| `container rename` for stopped containers | cf566ccb, 166d3997 | queued: [`container-rename`](pr-drafts/container-rename.md) |
 | Keep the cause's error code when wrapping bootstrap and start errors | 9d4efc2a | queued: [`bootstrap-error-codes`](pr-drafts/bootstrap-error-codes.md) |
 | Keep caller-owned fds open when an XPC request fails | d6747732 | queued: [`xpc-fd-ownership`](pr-drafts/xpc-fd-ownership.md) |
 | Wait for launchd to remove a job after bootout | b16528cd | queued: [`bootout-wait`](pr-drafts/bootout-wait.md) |
 | `container pause` and `unpause` | fa276466 | queued: [`up-pause-resume`](pr-drafts/up-pause-resume.md) (needs #1051) |
 | Runtime helper runs the container in a `LinuxPod`; `--network container:<id>` | 3088f967 | queued: [`up-network-container`](pr-drafts/up-network-container.md), stacked on `up-pause-resume` (needs VZ hotplug and the pod changes) |
 | `container update --memory` | 3a7c8fb3 | queued: [`up-memory-update`](pr-drafts/up-memory-update.md), stacked on `up-network-container` (needs #1000 and `balloon-memory-limit`) |
+| Late exits stop a new run; containers stuck after a failed start | fe6d88db, acd02ea4 | queued: [`late-exits-upstream`](pr-drafts/late-exits-upstream.md) |
+| Integration tests in a deep checkout | 7d22b103 | queued: [`test-short-path-upstream`](pr-drafts/test-short-path-upstream.md) |
+| Start and stop unrelated containers concurrently | a6660248 | not prepared: rewrites the locking in `ContainersService` |
+| Change the mounts of a stopped container (`container update --mount`) | 0387e5ae | not prepared |
+| Memory reclaim (`--memory-reclaim`) | 45d1c1fe, 0d16b69f, f619dc78 | not prepared: needs #1000 and free page reporting |
 | Default to Containerization's kernel | — | [#2632](https://github.com/apple/container/pull/2632) closed |
 
 Fork only: x86_64 release packages and Intel CI, `update-container.sh` changes,
