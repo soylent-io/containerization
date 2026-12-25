@@ -708,7 +708,7 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
 
             #if os(Linux)
             do {
-                try await Self.mountRetryingHotplugImage(mnt, request: request, log: log)
+                try await Self.mountWaitingForShare(mnt, log: log)
             } catch {
                 // A hot-plugged virtio device (virtio-blk / virtio-fs) may not
                 // be enumerated by the guest yet when the host issues this
@@ -763,28 +763,20 @@ extension Initd: Com_Apple_Containerization_Sandbox_V3_SandboxContext.SimpleServ
     }
 
     #if os(Linux)
-    /// Mounts, and tries again if it's a disk image that VZ just shared with the running VM. The host's share is
-    /// already changed by now, but for a moment opening a file in it can fail with EACCES, also after it worked once.
-    private static func mountRetryingHotplugImage(
-        _ mount: ContainerizationOS.Mount, request: Com_Apple_Containerization_Sandbox_V3_MountRequest, log: Logger
-    ) async throws {
-        // `VZVirtioFSHotplug.guestRoot`
-        let isHotplugImage = request.source.hasPrefix("/run/hotplug/") && request.options.contains("loop")
+    private static func mountWaitingForShare(_ mount: ContainerizationOS.Mount, log: Logger) async throws {
         let start = ContinuousClock.now
         var retried = false
         while true {
             do {
                 try mount.mount(createWithPerms: 0o755)
                 break
-            } catch ContainerizationOS.Mount.Error.errno(let code, _)
-                where isHotplugImage && (code == EACCES || code == ENOENT) && ContinuousClock.now - start < .seconds(10)
-            {
+            } catch let error as ContainerizationOS.Mount.Error where mount.shouldWaitForShare(after: error, since: start) {
                 retried = true
                 try await Task.sleep(for: .milliseconds(10))
             }
         }
         if retried {
-            log.info("mount: waited for the share", metadata: ["source": "\(request.source)", "time": "\(ContinuousClock.now - start)"])
+            log.info("mount: waited for the share", metadata: ["source": "\(mount.source)", "time": "\(ContinuousClock.now - start)"])
         }
     }
     #endif
