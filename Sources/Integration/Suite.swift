@@ -207,6 +207,14 @@ struct IntegrationSuite: AsyncParsableCommand {
 
     private static let unpackCoordinator = UnpackCoordinator()
 
+    private static let plainNAT = AsyncLock()
+
+    /// For tests of VMs with a plain `NATInterface`: macOS's InternetSharing can crash when one stops while another
+    /// starts.
+    private func onePlainNATAtATime(_ work: @escaping @Sendable () async throws -> Void) -> @Sendable () async throws -> Void {
+        { try await Self.plainNAT.withLock { _ in try await work() } }
+    }
+
     @Option(name: .shortAndLong, help: "Path to a directory for boot logs")
     var bootlogDir: String = "./bin/integration-bootlogs"
 
@@ -453,9 +461,9 @@ struct IntegrationSuite: AsyncParsableCommand {
                 Test("container networking enabled ipv6", testNetworkingEnabledIPv6),
                 Test("container IPv6 address", testIPv6AddressAdd),
                 Test("container IPv6 default route", testIPv6DefaultRoute),
-                Test("container IPv6 gateway outside subnet", testIPv6GatewayOutsideSubnet),
-                Test("container IPv6 only default route", testIPv6OnlyDefaultRoute),
-                Test("container IPv6 only gateway outside subnet", testIPv6OnlyGatewayOutsideSubnet),
+                Test("container IPv6 gateway outside subnet", onePlainNATAtATime(testIPv6GatewayOutsideSubnet)),
+                Test("container IPv6 only default route", onePlainNATAtATime(testIPv6OnlyDefaultRoute)),
+                Test("container IPv6 only gateway outside subnet", onePlainNATAtATime(testIPv6OnlyGatewayOutsideSubnet)),
                 Test("container IPv6 dual stack", testIPv6DualStack),
                 Test("pod IPv6 address", testPodIPv6AddressAdd),
             ]
