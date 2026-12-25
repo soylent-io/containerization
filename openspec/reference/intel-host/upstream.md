@@ -1,6 +1,6 @@
 # Upstream status
 
-Fork changes on `socktainer` and where each stands upstream. Checked 2026-12-24.
+Fork changes on `socktainer` and where each stands upstream. Checked 2026-12-25.
 
 Upstream PRs are capped at 3 open per author per repository, so prepared branches wait
 for a slot. "Queued" means a branch on the fork rebased onto `upstream/main`, with its PR
@@ -15,6 +15,7 @@ description in [`pr-drafts/`](pr-drafts/) (named after the branch). Branches on
 | Multi-arch `vminit` image | 42fe4bc | [#1043](https://github.com/apple/containerization/pull/1043) open |
 | `LinuxContainer` pause and resume | cd463ec | [#1051](https://github.com/apple/containerization/pull/1051) open |
 | VZ hotplug through the virtiofs share | 5687d10 | queued: [`vz-hotplug-upstream`](pr-drafts/vz-hotplug-upstream.md) |
+| Retry mounting an image just shared with a running VM | 3c26b1c | not prepared: belongs in `vz-hotplug-upstream` |
 | `LinuxPod` copyIn, copyOut, pause and resume | bfa1d65 | queued: [`pod-parity-upstream`](pr-drafts/pod-parity-upstream.md) |
 | Wait up to 60 s for the guest agent | 4e24475 | queued: [`agent-wait-deadline`](pr-drafts/agent-wait-deadline.md) |
 | VZ memory balloon | `memory-balloon` | [#1000](https://github.com/apple/containerization/pull/1000) open (not ours); test follow-up [JaewonHur/containerization#1](https://github.com/JaewonHur/containerization/pull/1) |
@@ -27,7 +28,7 @@ description in [`pr-drafts/`](pr-drafts/) (named after the branch). Branches on
 | Guest time set as soon as the agent connects | a25addc | queued: [`agent-time-upstream`](pr-drafts/agent-time-upstream.md) |
 | About 30 MB less memory per VM: no huge pages for `vminitd`, smaller free-memory reserve | 705c9fb | queued: [`guest-memory-upstream`](pr-drafts/guest-memory-upstream.md) |
 | `vmexec` runs from the `vminitd` binary | 6fb9e10 | queued: [`single-guest-binary`](pr-drafts/single-guest-binary.md) |
-| Free page reporting | 6847e77, 9951c4a (Intel, private API) | queued: [`free-page-reporting-upstream`](pr-drafts/free-page-reporting-upstream.md), a rewrite for macOS 27's public API on Apple silicon; not run with a VM yet. Related: [#1082](https://github.com/apple/containerization/issues/1082) |
+| Free page reporting | 6847e77, 9951c4a, 509df1b (Intel, private API) | queued: [`free-page-reporting-upstream`](pr-drafts/free-page-reporting-upstream.md), a rewrite for macOS 27's public API on Apple silicon; compiles and passes its unit tests with Xcode 27, not run with a VM yet. Related: [#1082](https://github.com/apple/containerization/issues/1082) |
 | Concurrent guest setup | 4bcbb7e | not prepared: conflicts with upstream's `LinuxPod` |
 | Timeout for container statistics | 158f1f5 | not prepared |
 | Kernel 6.18.67 build | — | [#1046](https://github.com/apple/containerization/pull/1046) closed |
@@ -51,6 +52,7 @@ Fork only: Intel CI and its fixes, `README.x86_64.md`, `openspec/`.
 | `container update --memory` | 3a7c8fb3 | queued: [`up-memory-update`](pr-drafts/up-memory-update.md), stacked on `up-network-container` (needs #1000 and `balloon-memory-limit`) |
 | Late exits stop a new run; containers stuck after a failed start | fe6d88db, acd02ea4 | queued: [`late-exits-upstream`](pr-drafts/late-exits-upstream.md) |
 | Integration tests in a deep checkout | 7d22b103 | queued: [`test-short-path-upstream`](pr-drafts/test-short-path-upstream.md) |
+| Networks start again after InternetSharing was restarted | 3162f96a | not prepared |
 | Start and stop unrelated containers concurrently | a6660248 | not prepared: rewrites the locking in `ContainersService` |
 | Change the mounts of a stopped container (`container update --mount`) | 0387e5ae | not prepared |
 | Memory reclaim (`--memory-reclaim`) | 45d1c1fe, 0d16b69f, f619dc78 | not prepared: needs #1000 and free page reporting |
