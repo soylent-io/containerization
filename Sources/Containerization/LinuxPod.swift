@@ -260,10 +260,15 @@ public final class LinuxPod: Sendable {
         var idleAgent: (any VirtualMachineAgent)?
 
         mutating func takeAgent(from vm: any VirtualMachineInstance) async throws -> any VirtualMachineAgent {
-            if let agent = idleAgent.take() {
-                return agent
+            guard let agent = idleAgent.take() else {
+                return try await vm.dialAgent()
             }
-            return try await vm.dialAgent()
+            guard vm.state == .running else {
+                try? await agent.close()
+                // Throws.
+                return try await vm.dialAgent()
+            }
+            return agent
         }
 
         mutating func closeIdleAgent() async {
