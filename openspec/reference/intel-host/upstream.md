@@ -30,7 +30,7 @@ description in [`pr-drafts/`](pr-drafts/) (named after the branch). Branches on
 | `vmexec` runs from the `vminitd` binary | 6fb9e10 | queued: [`single-guest-binary`](pr-drafts/single-guest-binary.md) |
 | Free page reporting | 6847e77, 9951c4a, 509df1b (Intel, private API) | queued: [`free-page-reporting-upstream`](pr-drafts/free-page-reporting-upstream.md), a rewrite for macOS 27's public API on Apple silicon; compiles and passes its unit tests with Xcode 27, not run with a VM yet. Related: [#1082](https://github.com/apple/containerization/issues/1082) |
 | Concurrent guest setup | 4bcbb7e, 74f44e4 | queued: [`concurrent-setup-upstream`](pr-drafts/concurrent-setup-upstream.md), stacked on `pod-failure-hardening` |
-| Integration tests: plain NAT tests one at a time | 65df810 | not prepared |
+| Integration tests: plain NAT tests one at a time | 65df810 | queued: [`serial-nat-tests-upstream`](pr-drafts/serial-nat-tests-upstream.md) |
 | Timeout for container statistics | 158f1f5 | queued: [`stats-timeout-upstream`](pr-drafts/stats-timeout-upstream.md) |
 | Kernel 6.18.67 build | — | [#1046](https://github.com/apple/containerization/pull/1046) closed |
 
@@ -54,8 +54,9 @@ Fork only: Intel CI and its fixes, `README.x86_64.md`, `openspec/`.
 | Late exits stop a new run; containers stuck after a failed start | fe6d88db, acd02ea4 | queued: [`late-exits-upstream`](pr-drafts/late-exits-upstream.md) |
 | Integration tests in a deep checkout | 7d22b103 | queued: [`test-short-path-upstream`](pr-drafts/test-short-path-upstream.md) |
 | Networks start again after InternetSharing was restarted | 3162f96a, 551bcd51 | queued: [`network-recovery-upstream`](pr-drafts/network-recovery-upstream.md), stacked on #2642 |
-| Refuse a container runtime signed differently from the network helper | a1b435dc | not prepared |
-| Report a hung InternetSharing after 10 s; `container system start` no longer waits forever | a1b435dc | not prepared: the report uses code from #2633 |
+| Refuse a container runtime signed differently from the network helper | a1b435dc | queued: [`network-signer-upstream`](pr-drafts/network-signer-upstream.md) |
+| Report a hung InternetSharing (after 10 s; 15 s upstream) | a1b435dc | queued: [`network-hang-upstream`](pr-drafts/network-hang-upstream.md), stacked on #2633 |
+| `container system start` no longer waits forever | a1b435dc | not prepared: needs `Timeout.abandon` from `stats-timeout-upstream` in a containerization release |
 | Start and stop unrelated containers concurrently | a6660248 | queued: [`concurrent-start-upstream`](pr-drafts/concurrent-start-upstream.md), a standalone version, stacked on `late-exits-upstream` |
 | Change the mounts of a stopped container (`container update --mount`) | 0387e5ae | queued: [`update-mounts-upstream`](pr-drafts/update-mounts-upstream.md), stacked on `up-memory-update` |
 | Memory reclaim (`--memory-reclaim`) | 45d1c1fe, 0d16b69f, f619dc78 | not prepared: needs #1000 and free page reporting |
