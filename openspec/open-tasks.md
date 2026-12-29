@@ -10,7 +10,7 @@ Open work on the Intel-host forks (containerization, container, container-builde
 
 ## Tests
 
-- [ ] Free page reporting under macOS memory pressure. In progress.
+- [x] Free page reporting under macOS memory pressure: freed memory went back to macOS (2026-12-29, Intel).
 - [ ] Recovery after a real InternetSharing crash, and the network creation time limit.
 
 ## Upstream
