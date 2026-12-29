@@ -1,0 +1,25 @@
+# Open tasks
+
+Open work on the Intel-host forks (containerization, container, container-builder-shim). Upstream PRs and queued branches are listed in [reference/intel-host/upstream.md](reference/intel-host/upstream.md).
+
+## Known gaps in container 1.8.0-multiarch.14
+
+- [ ] An API server crash stops all running containers. In progress: reconnect to them after a restart.
+- [ ] While InternetSharing hangs, a container on an existing network starts without networking and without an error. In progress.
+- [ ] Startup with a hung InternetSharing waits for each stored network. In progress.
+
+## Tests
+
+- [ ] Free page reporting under macOS memory pressure. In progress.
+- [ ] Recovery after a real InternetSharing crash, and the network creation time limit.
+
+## Upstream
+
+- [ ] Open the queued PRs as slots free up (3 open per repository).
+- [ ] `container system start` time limit: needs `stats-timeout-upstream` in a containerization release.
+- [ ] `--memory-reclaim`: needs apple/containerization#1000 and free page reporting.
+- [ ] Free page reporting: needs a test on Apple silicon with macOS 27.
+
+## Postponed
+
+- [ ] Renaming running containers.
