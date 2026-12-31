@@ -13,8 +13,9 @@ If vmnet picks that subnet for a new network without `--subnet`, the create fail
 
 ## Testing
 
-- Unit tests pass (1,193), with new ones that replace launchd and the helpers with stubs.
-- Not tried with a real `InternetSharing` hang yet, and this branch wasn't run with a VM.
+- Unit tests pass (1,196), with new ones that replace launchd and the helpers with stubs.
+- A version of this change for our fork was tested on Intel with `InternetSharing` paused (SIGSTOP) while the API server restarted: the failed network was listed as `(not running)`, could be deleted and kept its subnet. After the pause it still failed to start, and started once `InternetSharing` had been killed.
+- This branch itself wasn't run with a VM or a hang yet.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 

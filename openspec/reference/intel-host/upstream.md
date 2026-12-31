@@ -56,7 +56,7 @@ Fork only: Intel CI and its fixes, `README.x86_64.md`, `openspec/`.
 | Integration tests in a deep checkout | 7d22b103 | queued: [`test-short-path-upstream`](pr-drafts/test-short-path-upstream.md) |
 | Networks start again after InternetSharing was restarted | 3162f96a, 551bcd51 | queued: [`network-recovery-upstream`](pr-drafts/network-recovery-upstream.md), stacked on #2642 |
 | Refuse a container runtime signed differently from the network helper | a1b435dc | queued: [`network-signer-upstream`](pr-drafts/network-signer-upstream.md) |
-| Report a hung InternetSharing after 10 s, also when a container starts; wait for it once at startup | a1b435dc, 1dd526e0 | queued: [`network-hang-upstream`](pr-drafts/network-hang-upstream.md), stacked on #2633 |
+| Report a hung InternetSharing after 10 s, also when a container starts; wait for it once at startup | a1b435dc, 1dd526e0, 57f14f93 | queued: [`network-hang-upstream`](pr-drafts/network-hang-upstream.md), stacked on #2633 |
 | Networks that failed at startup start on demand | c14615cc | queued: [`upstream/failed-networks`](pr-drafts/upstream/failed-networks.md), stacked on `network-hang-upstream` |
 | `container system start` no longer waits forever | a1b435dc | not prepared: needs `Timeout.abandon` from `stats-timeout-upstream` in a containerization release |
 | Start and stop unrelated containers concurrently | a6660248 | queued: [`concurrent-start-upstream`](pr-drafts/concurrent-start-upstream.md), a standalone version, stacked on `late-exits-upstream` |
