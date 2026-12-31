@@ -2,11 +2,11 @@
 
 Open work on the Intel-host forks (containerization, container, container-builder-shim). Upstream PRs and queued branches are listed in [reference/intel-host/upstream.md](reference/intel-host/upstream.md).
 
-## Known gaps in container 1.8.0-multiarch.14
+## Gaps in container 1.8.0-multiarch.14, fixed in 1.8.0-multiarch.15
 
-- [ ] An API server crash stops all running containers. Fixed in 1.8.0-multiarch.15 (being released).
-- [ ] While InternetSharing hangs, a container on an existing network starts without networking and without an error. Fixed in 1.8.0-multiarch.15 (being released).
-- [ ] Startup with a hung InternetSharing waits for each stored network. Fixed in 1.8.0-multiarch.15 (being released).
+- [x] An API server crash stops all running containers.
+- [x] While InternetSharing hangs, a container on an existing network starts without networking and without an error.
+- [x] Startup with a hung InternetSharing waits for each stored network.
 
 ## Tests
 
@@ -20,6 +20,6 @@ Open work on the Intel-host forks (containerization, container, container-builde
 - [ ] `--memory-reclaim`: needs apple/containerization#1000 and free page reporting.
 - [ ] Free page reporting: needs a test on Apple silicon with macOS 27.
 
-## In progress
+## Done
 
-- [ ] Renaming running containers: on `socktainer`, works in a live test, not released.
+- [x] Renaming running containers (1.8.0-multiarch.15). Not prepared for upstream yet.
