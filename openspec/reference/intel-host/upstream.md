@@ -45,6 +45,7 @@ Fork only: Intel CI and its fixes, `README.x86_64.md`, `openspec/`.
 | vmnet bridge anchor and its fixes | 0b0841d8, a3a90f1f, e3810141, 07319bd9 | [#2633](https://github.com/apple/container/pull/2633) open, stacked on [#2357](https://github.com/apple/container/pull/2357) (not ours) |
 | Requested addresses for network attachments (`--ip`) | cd2d49f3 | [#2642](https://github.com/apple/container/pull/2642) open |
 | `container rename` for stopped containers | cf566ccb, 166d3997 | queued: [`container-rename`](pr-drafts/container-rename.md) |
+| `container rename` for running containers | f49c1f9a | not prepared |
 | Keep the cause's error code when wrapping bootstrap and start errors | 9d4efc2a | queued: [`bootstrap-error-codes`](pr-drafts/bootstrap-error-codes.md) |
 | Keep caller-owned fds open when an XPC request fails | d6747732 | queued: [`xpc-fd-ownership`](pr-drafts/xpc-fd-ownership.md) |
 | Wait for launchd to remove a job after bootout | b16528cd | queued: [`bootout-wait`](pr-drafts/bootout-wait.md) |

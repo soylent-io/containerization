@@ -22,4 +22,4 @@ Open work on the Intel-host forks (containerization, container, container-builde
 
 ## In progress
 
-- [ ] Renaming running containers: works in a live test, not merged.
+- [ ] Renaming running containers: on `socktainer`, works in a live test, not released.
