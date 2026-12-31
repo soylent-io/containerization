@@ -4,9 +4,9 @@ Open work on the Intel-host forks (containerization, container, container-builde
 
 ## Known gaps in container 1.8.0-multiarch.14
 
-- [ ] An API server crash stops all running containers. In progress: reconnect to them after a restart.
-- [ ] While InternetSharing hangs, a container on an existing network starts without networking and without an error. In progress.
-- [ ] Startup with a hung InternetSharing waits for each stored network. In progress.
+- [ ] An API server crash stops all running containers. Fixed on `socktainer`, passed a live crash test, not released.
+- [ ] While InternetSharing hangs, a container on an existing network starts without networking and without an error. Fixed on `socktainer`, not tried with a real hang, not released.
+- [ ] Startup with a hung InternetSharing waits for each stored network. Fixed on `socktainer`, not tried with a real hang, not released.
 
 ## Tests
 
@@ -20,6 +20,6 @@ Open work on the Intel-host forks (containerization, container, container-builde
 - [ ] `--memory-reclaim`: needs apple/containerization#1000 and free page reporting.
 - [ ] Free page reporting: needs a test on Apple silicon with macOS 27.
 
-## Postponed
+## In progress
 
-- [ ] Renaming running containers.
+- [ ] Renaming running containers: works in a live test, not merged.
