@@ -16,8 +16,13 @@ Open work on the Intel-host forks (containerization, container, container-builde
 ## Upstream
 
 - [ ] Open the queued PRs as slots free up (3 open per repository).
-- [ ] `container system start` time limit: needs `stats-timeout-upstream` in a containerization release.
-- [ ] `--memory-reclaim`: needs apple/containerization#1000 and free page reporting.
+- [ ] `container system start` time limit: prepared; needs `stats-timeout-upstream` in a containerization release.
+- [ ] `--memory-reclaim balloon`: prepared; needs apple/containerization#1000, `upstream/balloon-stats` and `stats-timeout-upstream` in a release.
+- [ ] `--memory-reclaim report`: needs free page reporting.
+
+## Fork
+
+- [ ] Port the `--memory-reclaim` fixes from `upstream/memory-reclaim`: after the Mac sleeps, a busy container can be taken for idle and lose memory.
 - [ ] Free page reporting: needs a test on Apple silicon with macOS 27.
 
 ## Done

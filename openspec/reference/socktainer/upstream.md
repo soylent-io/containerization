@@ -1,6 +1,6 @@
 # Upstream status
 
-Fork changes on `socktainer` and where each stands upstream. Checked 2026-12-26.
+Fork changes on `socktainer` and where each stands upstream. Checked 2027-01-01.
 
 Upstream PRs are capped at 3 open per author per repository, so prepared branches wait
 for a slot. "Queued" means a branch on the fork rebased onto `upstream/main`, with its PR
@@ -19,6 +19,7 @@ description in [`pr-drafts/`](pr-drafts/) (named after the branch). Branches on
 | `LinuxPod` copyIn, copyOut, pause and resume | bfa1d65 | queued: [`pod-parity-upstream`](pr-drafts/pod-parity-upstream.md) |
 | Wait up to 60 s for the guest agent | 4e24475 | queued: [`agent-wait-deadline`](pr-drafts/agent-wait-deadline.md) |
 | VZ memory balloon | `memory-balloon` | [#1000](https://github.com/apple/containerization/pull/1000) open (not ours); test follow-up [JaewonHur/containerization#1](https://github.com/JaewonHur/containerization/pull/1) |
+| Memory balloon's size and target, and the guest's available memory, in statistics | b1c1e75, d020463 | queued: [`upstream/balloon-stats`](pr-drafts/upstream/balloon-stats.md), stacked on #1000 |
 | `LinuxPod.setContainerMemoryLimit` | 4ae0303 | queued: [`balloon-memory-limit`](pr-drafts/balloon-memory-limit.md) (independent of #1000) |
 | `LinuxPod.removeContainer`: re-add a stopped container's ID | 5e7b496 | queued: [`pod-container-restart`](pr-drafts/pod-container-restart.md) |
 | Safe-to-retry container stop and delete in the guest | 5e7b496 | queued: [`pod-failure-hardening`](pr-drafts/pod-failure-hardening.md), stacked on `pod-container-restart` |
@@ -58,11 +59,12 @@ Fork only: Intel CI and its fixes, `README.x86_64.md`, `openspec/`.
 | Refuse a container runtime signed differently from the network helper | a1b435dc | queued: [`network-signer-upstream`](pr-drafts/network-signer-upstream.md) |
 | Report a hung InternetSharing after 10 s, also when a container starts; wait for it once at startup | a1b435dc, 1dd526e0, 57f14f93 | queued: [`network-hang-upstream`](pr-drafts/network-hang-upstream.md), stacked on #2633 |
 | Networks that failed at startup start on demand | c14615cc | queued: [`upstream/failed-networks`](pr-drafts/upstream/failed-networks.md), stacked on `network-hang-upstream` |
-| `container system start` no longer waits forever | a1b435dc | not prepared: needs `Timeout.abandon` from `stats-timeout-upstream` in a containerization release |
+| `container system start` no longer waits forever | a1b435dc | queued: [`upstream/system-start-timeout`](pr-drafts/upstream/system-start-timeout.md) (needs a containerization release with `stats-timeout-upstream`; doesn't build before) |
 | Start and stop unrelated containers concurrently | a6660248 | queued: [`concurrent-start-upstream`](pr-drafts/concurrent-start-upstream.md), a standalone version, stacked on `late-exits-upstream` |
 | Containers keep running when the API server crashes; launchd restarts it | c8b3afef, 1e1f0454 | queued: [`upstream/apiserver-reconnect`](pr-drafts/upstream/apiserver-reconnect.md), stacked on `concurrent-start-upstream` |
 | Change the mounts of a stopped container (`container update --mount`) | 0387e5ae | queued: [`update-mounts-upstream`](pr-drafts/update-mounts-upstream.md), stacked on `up-memory-update` |
-| Memory reclaim (`--memory-reclaim`) | 45d1c1fe, 0d16b69f, f619dc78 | not prepared: needs #1000 and free page reporting |
+| Memory reclaim (`--memory-reclaim balloon`), balloon in `container stats` | 9d94b2a7, 45d1c1fe, 0d16b69f, 43bd8089 | queued: [`upstream/memory-reclaim`](pr-drafts/upstream/memory-reclaim.md), stacked on `up-memory-update` (needs #1000, `upstream/balloon-stats` and `stats-timeout-upstream`); has fixes the fork lacks |
+| `--memory-reclaim report` | f619dc78 | not prepared: needs free page reporting |
 | Default to Containerization's kernel | — | [#2632](https://github.com/apple/container/pull/2632) closed |
 
 Fork only: x86_64 release packages and Intel CI, `update-container.sh` changes,
