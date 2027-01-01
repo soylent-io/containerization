@@ -60,6 +60,7 @@ Fork only: Intel CI and its fixes, `README.x86_64.md`, `openspec/`.
 | Report a hung InternetSharing after 10 s, also when a container starts; wait for it once at startup | a1b435dc, 1dd526e0, 57f14f93, 9e4f316a | queued: [`network-hang-upstream`](pr-drafts/network-hang-upstream.md), stacked on #2633 |
 | Networks that failed at startup start on demand | c14615cc | queued: [`upstream/failed-networks`](pr-drafts/upstream/failed-networks.md), stacked on `network-hang-upstream` |
 | `container system start` no longer waits forever | a1b435dc | queued: [`upstream/system-start-timeout`](pr-drafts/upstream/system-start-timeout.md) (needs a containerization release with `stats-timeout-upstream`; doesn't build before) |
+| Wait up to 10 s, not 1 s, for the network list | 95915ede | queued: [`upstream/network-list-timeout`](pr-drafts/upstream/network-list-timeout.md) |
 | Start and stop unrelated containers concurrently | a6660248 | queued: [`concurrent-start-upstream`](pr-drafts/concurrent-start-upstream.md), a standalone version, stacked on `late-exits-upstream` |
 | Containers keep running when the API server crashes; launchd restarts it | c8b3afef, 1e1f0454 | queued: [`upstream/apiserver-reconnect`](pr-drafts/upstream/apiserver-reconnect.md), stacked on `concurrent-start-upstream` |
 | Change the mounts of a stopped container (`container update --mount`) | 0387e5ae | queued: [`update-mounts-upstream`](pr-drafts/update-mounts-upstream.md), stacked on `up-memory-update` |
