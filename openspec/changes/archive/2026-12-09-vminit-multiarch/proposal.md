@@ -3,7 +3,7 @@
 The `container` CLI pulls the init image `ghcr.io/apple/containerization/vminit:<version>`,
 which is arm64 only (0.59.0: one manifest, `linux/arm64/v8`) [v: registry manifest]. Upstream
 publishes it from Apple's self-hosted Mac runner, with jobs guarded to `apple/containerization`.
-An Intel host needs an amd64 variant. Block B2 of `openspec/reference/intel-host/README.md`.
+An Intel host needs an amd64 variant. Block B2 of `openspec/reference/socktainer/README.md`.
 
 ## What Changes
 

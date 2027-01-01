@@ -2,7 +2,7 @@
 
 Every later block of Intel host support assumes that Virtualization.framework on an
 Intel Mac boots our x86_64 kernel and `vminitd` and runs a `linux/amd64` container
-(`openspec/reference/intel-host/README.md`, D-stay-on-vz). Nothing has checked it: upstream
+(`openspec/reference/socktainer/README.md`, D-stay-on-vz). Nothing has checked it: upstream
 builds and tests on Apple silicon only (F-upstream). This change is block B0; it answers
 Q1 (kernel format) and Q6 (vmnet, virtiofs, vsock), and gives the first input to Q5.
 

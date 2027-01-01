@@ -3,7 +3,7 @@
 `container` hard-codes Apple silicon: the default kernel is kata's arm64 package, kernel
 defaults use `.linuxArm`, the dependency and init image are Apple's arm64-only ones
 (F-cli-kernel-default, F-cli-kernel-url, F-cli-test-fixture, F-vminit-arm64-only). Block B3 of
-`openspec/reference/intel-host/README.md`: make `container run` work on an Intel Mac.
+`openspec/reference/socktainer/README.md`: make `container run` work on an Intel Mac.
 
 ## What Changes
 

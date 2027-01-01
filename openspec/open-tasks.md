@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work on the Intel-host forks (containerization, container, container-builder-shim). Upstream PRs and queued branches are listed in [reference/intel-host/upstream.md](reference/intel-host/upstream.md).
+Open work on the Intel-host forks (containerization, container, container-builder-shim). Upstream PRs and queued branches are listed in [reference/socktainer/upstream.md](reference/socktainer/upstream.md).
 
 ## Gaps in container 1.8.0-multiarch.14, fixed in 1.8.0-multiarch.15
 

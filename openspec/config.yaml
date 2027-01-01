@@ -7,14 +7,14 @@ context: |
   its changes for a block are tracked here and committed there.
 
   Intel (x86_64 macOS) host support is done in the blocks of
-  openspec/reference/intel-host/README.md; facts read from the code are in
+  openspec/reference/socktainer/README.md; facts read from the code are in
   findings.md there, choices in decisions.md. One change per block, created
   when the block starts and archived when it is merged; main specs state only
   what is built.
 
 rules:
   proposal:
-    - An intel-host change names its block, links the findings it acts on, and updates its row in reference/intel-host/README.md in the same commit
+    - An intel-host change names its block, links the findings it acts on, and updates its row in reference/socktainer/README.md in the same commit
     - Say which repository each part lands in (containerization or container)
   specs:
     - A requirement says what holds on an x86_64 macOS host; it does not change what holds on Apple silicon unless the proposal says so

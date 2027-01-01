@@ -6,7 +6,7 @@ crash, nested virtualization that VZ accepts but does not deliver (F-nested-inte
 ELF kernel that fails with a generic VZ error (F-boot-bzimage), an arm64 kata kernel
 (F-kata-arm64), `cctl` and integration tests fixed to arm64 (F-suite-arm64), and a test
 cleanup that breaks on macOS with `-m 1` (F-suite-reap-macos). This change is block B1 of
-`openspec/reference/intel-host/README.md`; all of it lands in containerization.
+`openspec/reference/socktainer/README.md`; all of it lands in containerization.
 
 ## What Changes
 

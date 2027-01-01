@@ -1,7 +1,7 @@
 # intel-host Specification
 
 ## Purpose
-What holds when Containerization runs on an Intel (x86_64) Mac with macOS 26. The plan is in `openspec/reference/intel-host/`.
+What holds when Containerization runs on an Intel (x86_64) Mac with macOS 26. The plan is in `openspec/reference/socktainer/`.
 
 ## Requirements
 

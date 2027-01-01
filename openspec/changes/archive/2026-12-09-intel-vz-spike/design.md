@@ -1,6 +1,6 @@
 ## Context
 
-State on `main` (7f1c3b9), from `openspec/reference/intel-host/findings.md`:
+State on `main` (7f1c3b9), from `openspec/reference/socktainer/findings.md`:
 
 - The VZ path uses only Linux-guest VZ classes that also exist on Intel (F-vz-generic);
   Rosetta and nested virt are the only Apple-silicon-only parts (F-rosetta-fatal,

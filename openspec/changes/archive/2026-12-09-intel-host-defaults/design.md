@@ -1,6 +1,6 @@
 ## Context
 
-Findings from the spike (`openspec/reference/intel-host/findings.md`): F-rosetta-fatal,
+Findings from the spike (`openspec/reference/socktainer/findings.md`): F-rosetta-fatal,
 F-nested-intel-noop, F-boot-bzimage, F-kata-arm64, F-suite-arm64, F-suite-reap-macos.
 `ContainerManager` already uses `SystemPlatform.linuxHost` for the init block; `cctl run`
 did not.
