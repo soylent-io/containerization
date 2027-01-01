@@ -63,7 +63,7 @@ Fork only: Intel CI and its fixes, `README.x86_64.md`, `openspec/`.
 | Start and stop unrelated containers concurrently | a6660248 | queued: [`concurrent-start-upstream`](pr-drafts/concurrent-start-upstream.md), a standalone version, stacked on `late-exits-upstream` |
 | Containers keep running when the API server crashes; launchd restarts it | c8b3afef, 1e1f0454 | queued: [`upstream/apiserver-reconnect`](pr-drafts/upstream/apiserver-reconnect.md), stacked on `concurrent-start-upstream` |
 | Change the mounts of a stopped container (`container update --mount`) | 0387e5ae | queued: [`update-mounts-upstream`](pr-drafts/update-mounts-upstream.md), stacked on `up-memory-update` |
-| Memory reclaim (`--memory-reclaim balloon`), balloon in `container stats` | 9d94b2a7, 45d1c1fe, 0d16b69f, 43bd8089 | queued: [`upstream/memory-reclaim`](pr-drafts/upstream/memory-reclaim.md), stacked on `up-memory-update` (needs #1000, `upstream/balloon-stats` and `stats-timeout-upstream`); has fixes the fork lacks |
+| Memory reclaim (`--memory-reclaim balloon`), balloon in `container stats` | 9d94b2a7, 45d1c1fe, 0d16b69f, 43bd8089, b8620e95 | queued: [`upstream/memory-reclaim`](pr-drafts/upstream/memory-reclaim.md), stacked on `up-memory-update` (needs #1000, `upstream/balloon-stats` and `stats-timeout-upstream`) |
 | `--memory-reclaim report` | f619dc78 | not prepared: needs free page reporting |
 | Default to Containerization's kernel | — | [#2632](https://github.com/apple/container/pull/2632) closed |
 

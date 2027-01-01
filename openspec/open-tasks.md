@@ -22,9 +22,9 @@ Open work on the Intel-host forks (containerization, container, container-builde
 
 ## Fork
 
-- [ ] Port the `--memory-reclaim` fixes from `upstream/memory-reclaim`: after the Mac sleeps, a busy container can be taken for idle and lose memory.
 - [ ] Free page reporting: needs a test on Apple silicon with macOS 27.
 
 ## Done
 
+- [x] The `--memory-reclaim` fixes from `upstream/memory-reclaim` (1.8.0-multiarch.16).
 - [x] Renaming running containers (1.8.0-multiarch.15). Not prepared for upstream yet.
