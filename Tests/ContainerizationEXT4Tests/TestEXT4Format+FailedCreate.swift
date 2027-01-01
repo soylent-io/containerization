@@ -36,13 +36,13 @@ struct EXT4FormatFailedCreateTests {
     func unsupportedFileTypeLeavesNoEntry() throws {
         let (reader, url) = try finishedImage { formatter in
             #expect(throws: EXT4.Formatter.Error.unsupportedFiletype) {
-                try formatter.create(path: FilePath("/fifo"), mode: EXT4.Inode.Mode(.S_IFIFO, 0o644))
+                try formatter.create(path: FilePath("/untyped"), mode: 0o644)
             }
         }
         defer { try? FileManager.default.removeItem(at: url) }
 
         #expect(throws: EXT4.PathIOError.self) {
-            _ = try reader.stat(FilePath("/fifo"))
+            _ = try reader.stat(FilePath("/untyped"))
         }
     }
 
@@ -54,7 +54,7 @@ struct EXT4FormatFailedCreateTests {
         let (withFailure, failureURL) = try finishedImage { formatter in
             try formatter.create(path: FilePath("/a"), mode: EXT4.Inode.Mode(.S_IFDIR, 0o755))
             #expect(throws: EXT4.Formatter.Error.unsupportedFiletype) {
-                try formatter.create(path: FilePath("/b"), mode: EXT4.Inode.Mode(.S_IFIFO, 0o644))
+                try formatter.create(path: FilePath("/b"), mode: 0o644)
             }
         }
         defer {

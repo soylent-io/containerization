@@ -343,7 +343,8 @@ extension EXT4 {
             pathInodePtr.pointee = pathInode
         }
 
-        /// Creates a file, directory, or symlink at the specified path, creating any missing parent directories.
+        /// Creates a file, directory, symlink, FIFO, socket, or device file at the specified path, creating any missing
+        /// parent directories.
         ///
         /// - Parameters:
         ///   - path: The path where the file, directory, or symlink is created.
@@ -365,10 +366,11 @@ extension EXT4 {
         ///     to creating parent directories.
         ///   - fileBuffer: A scratch buffer used to read `buf`. If `nil`, a buffer of one block is allocated for each
         ///     call. Pass one to reuse the same buffer across many files.
+        ///   - device: The number of the device that an `S_IFCHR` or `S_IFBLK` file refers to. Ignored for other types.
         ///
         /// - Throws: An error if the entry can't be created, for example if an existing parent isn't a directory
         ///   (`notDirectory`), a directory would replace a file (`notDirectory`), a file would replace a directory
-        ///   (`notFile`), the type isn't a file, directory or symlink (`unsupportedFiletype`), or a file or a parent's
+        ///   (`notFile`), the type isn't known or the device number too large (`unsupportedFiletype`), or a file or a parent's
         ///   link count is too large (`fileTooBig`, `maximumLinksExceeded`).
         ///
         /// - Note: Missing parent directories are created from the top down in a loop, so a path with many missing
@@ -400,7 +402,8 @@ extension EXT4 {
             gid: UInt32? = nil,
             xattrs: [String: Data]? = nil,
             recursion: Bool = false,
-            fileBuffer: UnsafeMutableBufferPointer<UInt8>? = nil
+            fileBuffer: UnsafeMutableBufferPointer<UInt8>? = nil,
+            device: (major: UInt32, minor: UInt32) = (0, 0)
         ) throws {
             if let nodePtr = self.tree.lookup(path: path) {
                 let node = nodePtr.pointee
@@ -458,7 +461,7 @@ extension EXT4 {
             let parentTreeNodePtr = try self.createDirectories(at: parentPath)
             try self.addEntry(
                 under: parentTreeNodePtr, name: path.base, link: link, mode: mode, ts: ts,
-                buf: buf, uid: uid, gid: gid, xattrs: xattrs, fileBuffer: fileBuffer,
+                buf: buf, uid: uid, gid: gid, xattrs: xattrs, fileBuffer: fileBuffer, device: device,
                 parentPathForError: { parentPath })
         }
 
@@ -475,6 +478,7 @@ extension EXT4 {
             gid: UInt32? = nil,
             xattrs: [String: Data]? = nil,
             fileBuffer: UnsafeMutableBufferPointer<UInt8>? = nil,
+            device: (major: UInt32, minor: UInt32) = (0, 0),
             parentPathForError: () -> FilePath
         ) throws {
             let parentTreeNode = parentTreeNodePtr.pointee
@@ -491,7 +495,7 @@ extension EXT4 {
             // Data that was already written to the file stays there, unreferenced.
             try self.populate(
                 child: &childInode, parent: &parentInode, startBlock: &startBlock, endBlock: &endBlock,
-                link: link, mode: mode, ts: ts, buf: buf, uid: uid, gid: gid, xattrs: xattrs, fileBuffer: fileBuffer)
+                link: link, mode: mode, ts: ts, buf: buf, uid: uid, gid: gid, xattrs: xattrs, fileBuffer: fileBuffer, device: device)
             parentInodePtr.pointee = parentInode
             self.inodes.append(Ptr(childInode))
             let childTreeNodePtr = Ptr(
@@ -519,7 +523,8 @@ extension EXT4 {
             uid: UInt32?,
             gid: UInt32?,
             xattrs: [String: Data]?,
-            fileBuffer: UnsafeMutableBufferPointer<UInt8>?
+            fileBuffer: UnsafeMutableBufferPointer<UInt8>?,
+            device: (major: UInt32, minor: UInt32)
         ) throws {
             childInode.mode = mode
             // uid,gid
@@ -714,7 +719,13 @@ extension EXT4 {
                 childInode = try self.writeExtents(childInode, (startBlock, endBlock))
                 return
             }
-            // FIFO, Socket and other types are not handled
+            if mode.isFifo() || mode.isSocket() {
+                return
+            }
+            if mode.isCharacterDevice() || mode.isBlockDevice(), device.major <= Inode.maxDevice.major, device.minor <= Inode.maxDevice.minor {
+                childInode.device = device
+                return
+            }
             throw Error.unsupportedFiletype
         }
 

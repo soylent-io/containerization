@@ -24,15 +24,24 @@ private typealias Hardlinks = [FilePath: FilePath]
 
 extension EXT4.Formatter {
     /// Unpack the provided archive on to the ext4 filesystem.
-    public func unpack(reader: ArchiveReader, progress: ProgressHandler? = nil) async throws {
-        try await self.unpackEntries(reader: reader, progress: progress)
+    ///
+    /// FIFOs, sockets and device files are skipped unless `includeSpecialFiles` is `true`. Set it for an archive of a
+    /// filesystem that is to be restored, but not for image layers: a device file with permissive access rights from
+    /// a layer gives unprivileged processes access to the disks of the VM.
+    public func unpack(reader: ArchiveReader, includeSpecialFiles: Bool = false, progress: ProgressHandler? = nil) async throws {
+        try await self.unpackEntries(reader: reader, includeSpecialFiles: includeSpecialFiles, progress: progress)
     }
 
     /// Unpack an archive at the source URL on to the ext4 filesystem.
+    ///
+    /// FIFOs, sockets and device files are skipped unless `includeSpecialFiles` is `true`. Set it for an archive of a
+    /// filesystem that is to be restored, but not for image layers: a device file with permissive access rights from
+    /// a layer gives unprivileged processes access to the disks of the VM.
     public func unpack(
         source: URL,
         format: ContainerizationArchive.Format = .paxRestricted,
         compression: ContainerizationArchive.Filter = .gzip,
+        includeSpecialFiles: Bool = false,
         progress: ProgressHandler? = nil
     ) async throws {
         if let progress {
@@ -56,7 +65,7 @@ extension EXT4.Formatter {
             filter: compression,
             file: source
         )
-        try await self.unpackEntries(reader: reader, progress: progress)
+        try await self.unpackEntries(reader: reader, includeSpecialFiles: includeSpecialFiles, progress: progress)
     }
 
     /// Scan archive headers to count the total number of bytes in regular files
@@ -82,7 +91,7 @@ extension EXT4.Formatter {
     }
 
     /// Core unpack logic. When `progress` is nil the handler calls are skipped.
-    private func unpackEntries(reader: ArchiveReader, progress: ProgressHandler?) async throws {
+    private func unpackEntries(reader: ArchiveReader, includeSpecialFiles: Bool, progress: ProgressHandler?) async throws {
         var hardlinks: Hardlinks = [:]
         // Allocate a single 128KiB reusable buffer for all files to minimize allocations
         // and reduce the number of read calls to libarchive.
@@ -153,6 +162,18 @@ extension EXT4.Formatter {
                     path: path, link: symlinkTarget, mode: EXT4.Inode.Mode(.S_IFLNK, UInt16(entry.permissions)), ts: ts,
                     uid: entry.owner,
                     gid: entry.group, xattrs: entry.xattrs)
+            case .namedPipe where includeSpecialFiles, .socket where includeSpecialFiles,
+                .characterSpecial where includeSpecialFiles, .blockSpecial where includeSpecialFiles:
+                let type: EXT4.FileModeFlag =
+                    switch entry.fileType {
+                    case .namedPipe: .S_IFIFO
+                    case .socket: .S_IFSOCK
+                    case .characterSpecial: .S_IFCHR
+                    default: .S_IFBLK
+                    }
+                try self.create(
+                    path: path, mode: EXT4.Inode.Mode(type, UInt16(entry.permissions)), ts: ts, uid: entry.owner,
+                    gid: entry.group, xattrs: entry.xattrs, device: entry.device)
             default:
                 if let progress {
                     await progress([.addItems(1)])
