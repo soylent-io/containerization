@@ -27,4 +27,4 @@ Open work on the Intel-host forks (containerization, container, container-builde
 ## Done
 
 - [x] The `--memory-reclaim` fixes from `upstream/memory-reclaim` (1.8.0-multiarch.16).
-- [x] Renaming running containers (1.8.0-multiarch.15). Not prepared for upstream yet.
+- [x] Renaming running containers (1.8.0-multiarch.15; upstream branch `upstream/rename-running`).
