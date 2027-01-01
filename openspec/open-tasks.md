@@ -23,10 +23,9 @@ Open work on the Intel-host forks (containerization, container, container-builde
 ## Fork
 
 - [ ] Free page reporting: needs a test on Apple silicon with macOS 27.
-- [ ] ext4 export and unpack drop fifos, sockets and device files (`docker cp` into a stopped container, volume copy-up, export, commit). `EXT4Reader+Export.swift`, `EXT4.Formatter.create`, `Formatter+Unpack.swift`; `WriteEntry` needs the device number. Also in apple/containerization.
-- [ ] ext4 export turns timestamp 0 (1970) into `Date.distantPast`, which comes back as 1901 (`EXT4Reader+Export.swift`). Tell socktainer the release that has both fixes.
 
 ## Done
 
+- [x] Special files and 1970 timestamps survive rebuilding an ext4 image (containerization 0.60.1-multiarch.15; `includeSpecialFiles: true` when unpacking).
 - [x] The `--memory-reclaim` fixes from `upstream/memory-reclaim` (1.8.0-multiarch.16).
 - [x] Renaming running containers (1.8.0-multiarch.15; upstream branch `upstream/rename-running`).

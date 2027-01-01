@@ -33,6 +33,7 @@ description in [`pr-drafts/`](pr-drafts/) (named after the branch). Branches on
 | Concurrent guest setup | 4bcbb7e, 74f44e4 | queued: [`concurrent-setup-upstream`](pr-drafts/concurrent-setup-upstream.md), stacked on `pod-failure-hardening` |
 | Integration tests: plain NAT tests one at a time | 65df810 | queued: [`serial-nat-tests-upstream`](pr-drafts/serial-nat-tests-upstream.md) |
 | Timeout for container statistics | 158f1f5 | queued: [`stats-timeout-upstream`](pr-drafts/stats-timeout-upstream.md) |
+| Special files and 1970 timestamps when an ext4 image is rebuilt | cd21522 | queued: [`upstream/ext4-special-files`](pr-drafts/upstream/ext4-special-files.md) |
 | Kernel 6.18.67 build | — | [#1046](https://github.com/apple/containerization/pull/1046) closed |
 
 Fork only: Intel CI and its fixes, `README.x86_64.md`, `openspec/`.
