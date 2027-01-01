@@ -23,6 +23,8 @@ Open work on the Intel-host forks (containerization, container, container-builde
 ## Fork
 
 - [ ] Free page reporting: needs a test on Apple silicon with macOS 27.
+- [ ] ext4 export and unpack drop fifos, sockets and device files (`docker cp` into a stopped container, volume copy-up, export, commit). `EXT4Reader+Export.swift`, `EXT4.Formatter.create`, `Formatter+Unpack.swift`; `WriteEntry` needs the device number. Also in apple/containerization.
+- [ ] ext4 export turns timestamp 0 (1970) into `Date.distantPast`, which comes back as 1901 (`EXT4Reader+Export.swift`). Tell socktainer the release that has both fixes.
 
 ## Done
 
