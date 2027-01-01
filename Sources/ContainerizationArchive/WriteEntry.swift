@@ -155,6 +155,20 @@ extension WriteEntry {
         }
     }
 
+    /// The number of the device that a character or block special file refers to
+    public var device: (major: UInt32, minor: UInt32) {
+        get {
+            (
+                UInt32(truncatingIfNeeded: archive_entry_rdevmajor(underlying)),
+                UInt32(truncatingIfNeeded: archive_entry_rdevminor(underlying))
+            )
+        }
+        set {
+            archive_entry_set_rdevmajor(underlying, dev_t(truncatingIfNeeded: newValue.major))
+            archive_entry_set_rdevminor(underlying, dev_t(truncatingIfNeeded: newValue.minor))
+        }
+    }
+
     /// The date that the entry was last accessed
     public var contentAccessDate: Date? {
         get {

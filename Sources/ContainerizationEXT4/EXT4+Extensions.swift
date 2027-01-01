@@ -95,3 +95,33 @@ extension EXT4 {
         return reflection.children.compactMap { $0.value as? UInt8 }
     }
 }
+
+extension EXT4.Inode {
+    /// The largest device number that the encoding has room for.
+    static let maxDevice: (major: UInt32, minor: UInt32) = (0xfff, 0xf_ffff)
+
+    /// The number of the device that a device file refers to, in Linux's encoding: numbers below 256 are in the first
+    /// word of `block`, and others in the second.
+    var device: (major: UInt32, minor: UInt32) {
+        get {
+            if block.0 != 0 || block.1 != 0 {
+                return (UInt32(block.1), UInt32(block.0))
+            }
+            let number = UInt32(block.4) | UInt32(block.5) << 8 | UInt32(block.6) << 16 | UInt32(block.7) << 24
+            return ((number >> 8) & 0xfff, (number & 0xff) | (number >> 12) & 0xf_ff00)
+        }
+        set {
+            let (major, minor) = newValue
+            if major < 256, minor < 256 {
+                (block.0, block.1) = (UInt8(minor), UInt8(major))
+                (block.4, block.5, block.6, block.7) = (0, 0, 0, 0)
+                return
+            }
+            let number = (minor & 0xff) | (major << 8) | ((minor & 0xf_ff00) << 12)
+            (block.0, block.1) = (0, 0)
+            (block.4, block.5, block.6, block.7) = (
+                UInt8(number & 0xff), UInt8(number >> 8 & 0xff), UInt8(number >> 16 & 0xff), UInt8(number >> 24)
+            )
+        }
+    }
+}

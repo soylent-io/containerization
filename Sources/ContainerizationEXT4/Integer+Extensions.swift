@@ -97,6 +97,22 @@ extension UInt16 {
         self & EXT4.FileModeFlag.TypeMask.rawValue == EXT4.FileModeFlag.S_IFREG.rawValue
     }
 
+    func isFifo() -> Bool {
+        self & EXT4.FileModeFlag.TypeMask.rawValue == EXT4.FileModeFlag.S_IFIFO.rawValue
+    }
+
+    func isSocket() -> Bool {
+        self & EXT4.FileModeFlag.TypeMask.rawValue == EXT4.FileModeFlag.S_IFSOCK.rawValue
+    }
+
+    func isCharacterDevice() -> Bool {
+        self & EXT4.FileModeFlag.TypeMask.rawValue == EXT4.FileModeFlag.S_IFCHR.rawValue
+    }
+
+    func isBlockDevice() -> Bool {
+        self & EXT4.FileModeFlag.TypeMask.rawValue == EXT4.FileModeFlag.S_IFBLK.rawValue
+    }
+
     func fileType() -> UInt8 {
         typealias FMode = EXT4.FileModeFlag
         typealias FileType = EXT4.FileType

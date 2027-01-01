@@ -36,6 +36,10 @@ extension EXT4.EXT4Reader {
             let mode = inode.mode
             let size: UInt64 = (UInt64(inode.sizeHigh) << 32) | UInt64(inode.sizeLow)
             entry.permissions = mode_t(mode)
+            // A tar archive can't hold sockets, nor hard links to them.
+            guard !mode.isSocket() else {
+                continue
+            }
             guard let path = item.path else {
                 continue
             }
@@ -145,7 +149,14 @@ extension EXT4.EXT4Reader {
                     }
                 }
                 try writer.writeEntry(entry: entry, data: nil)
-            } else {  // do not process sockets, fifo, character and block devices
+            } else if mode.isFifo() {
+                entry.fileType = .namedPipe
+                try writer.writeEntry(entry: entry, data: nil)
+            } else if mode.isCharacterDevice() || mode.isBlockDevice() {
+                entry.fileType = mode.isBlockDevice() ? .blockSpecial : .characterSpecial
+                entry.device = inode.device
+                try writer.writeEntry(entry: entry, data: nil)
+            } else {
                 continue
             }
         }
@@ -202,11 +213,6 @@ extension EXT4.EXT4Reader {
 
 extension Date {
     init(fsTimestamp: UInt64) {
-        if fsTimestamp == 0 {
-            self = Date.distantPast
-            return
-        }
-
         // 32 bits - base: seconds since January 1, 1970, signed (negative for pre-1970 dates)
         // 2 bits - epoch: overflow counter (0-3), how many times the 32-bit seconds field has wrapped
         // 30 bits - nanoseconds (0-999,999,999)
