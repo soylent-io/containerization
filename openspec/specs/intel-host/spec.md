@@ -117,7 +117,7 @@ how to install `container`, and the Intel limits: no Rosetta, no nested virtuali
 
 ### Requirement: CI builds and tests the x86_64 port
 
-The forks SHALL build and unit-test x86_64 on GitHub-hosted `macos-15-intel` runners, and SHALL
+The forks SHALL build and unit-test x86_64 on GitHub-hosted `macos-26-intel` runners, and SHALL
 run the integration suite, which boots VMs, only on a self-hosted Intel Mac.
 
 #### Scenario: A CI run on socktainer

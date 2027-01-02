@@ -1,7 +1,7 @@
 name: CI (Intel)
 
 # Builds and unit-tests Containerization for x86_64 Macs on GitHub's
-# macos-15-intel, builds the x86_64 guest on GitHub-hosted Linux, and runs the
+# macos-26-intel, builds the x86_64 guest on GitHub-hosted Linux, and runs the
 # integration suite on the self-hosted Intel Mac, which only runs VMs: it
 # builds nothing and never runs code from pull requests. VMs never run on
 # GitHub-hosted runners (F-hosted-vz).
@@ -99,7 +99,7 @@ jobs:
     name: Build and unit-test (macOS x86_64)
     needs: swift-version
     timeout-minutes: 90
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     env:
       SWIFT_VERSION: ${{ needs.swift-version.outputs.version }}
       XCODE: /Applications/Xcode_26.3.app
